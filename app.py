@@ -682,14 +682,19 @@ def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, 
         )
 
     c1, c2, c3 = st.columns(3)
-    c1.metric("Total Records", f"{overview.total_records:,}")
+    c1.metric("Total Records (Raw)", f"{overview.total_records:,}")
     c2.metric(
-        "Attrition Rate",
+        "Attrition Rate (Raw)",
         f"{overview.attrition_rate * 100:.2f}%" if overview.attrition_rate is not None else "Unlabeled",
     )
     c3.metric(
-        "Attrited Count",
+        "Attrited Count (Raw)",
         f"{overview.attrition_count:,}" if overview.attrition_count is not None else "N/A",
+    )
+    st.caption(
+        f"Denominator: {overview.total_records:,} raw rows "
+        f"({schema.duplicate_row_count:,} exact duplicate rows). "
+        "Groups with headcount < 5 have attrition counts/rates masked for privacy."
     )
 
     if schema.categorical_columns:

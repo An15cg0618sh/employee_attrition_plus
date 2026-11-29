@@ -33,3 +33,20 @@ def test_identifier_columns_stripped_from_analytics() -> None:
 
     num_comp = compute_numerical_comparison(df, "satisfaction_level", target_col="quit")
     assert len(num_comp) == 2
+
+
+def test_small_group_suppression_masks_rates() -> None:
+    df = pd.DataFrame(
+        {
+            "department": ["sales"] * 6 + ["tiny_team"] * 2,
+            "quit": [1, 0, 0, 0, 1, 0, 1, 0],
+        }
+    )
+    grp = compute_group_summary(df, "department", target_col="quit", min_group_size=5)
+    sales_row = grp[grp["department"] == "sales"].iloc[0]
+    tiny_row = grp[grp["department"] == "tiny_team"].iloc[0]
+    assert bool(sales_row["small_group_suppressed"]) is False
+    assert sales_row["attrition_count"] == 2
+    assert bool(tiny_row["small_group_suppressed"]) is True
+    assert pd.isna(tiny_row["attrition_count"])
+    assert pd.isna(tiny_row["attrition_rate_pct"])

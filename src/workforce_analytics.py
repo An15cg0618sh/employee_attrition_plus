@@ -71,8 +71,9 @@ def compute_group_summary(
     group_col: str,
     target_col: str | None = None,
     numeric_cols: list[str] | None = None,
+    min_group_size: int = 5,
 ) -> pd.DataFrame:
-    """Compute aggregate group-level statistics (e.g., by department or salary)."""
+    """Compute aggregate group-level statistics with small-group rate suppression."""
     clean_df, _ = strip_identifier_columns(df)
     if group_col not in clean_df.columns or clean_df.empty:
         return pd.DataFrame()
@@ -87,17 +88,20 @@ def compute_group_summary(
     grouped = work_df.groupby(group_col, dropna=False)
     summary = pd.DataFrame({"headcount": grouped.size()}).reset_index()
     summary["share_pct"] = (summary["headcount"] / len(work_df) * 100.0).round(2)
+    summary["small_group_suppressed"] = summary["headcount"] < min_group_size
 
     if "_target_bin" in work_df.columns:
         attr_stats = grouped["_target_bin"].agg(["sum", "mean"]).reset_index()
         attr_stats.columns = [group_col, "attrition_count", "attrition_rate"]
-        attr_stats["attrition_count"] = attr_stats["attrition_count"].fillna(0).astype(int)
-        attr_stats["attrition_rate_pct"] = (attr_stats["attrition_rate"] * 100.0).round(2)
+        attr_stats["attrition_count"] = attr_stats["attrition_count"].fillna(0).astype(object)
+        attr_stats["attrition_rate_pct"] = (attr_stats["attrition_rate"] * 100.0).round(2).astype(object)
         summary = summary.merge(
             attr_stats[[group_col, "attrition_count", "attrition_rate_pct"]],
             on=group_col,
             how="left",
         )
+        mask = summary["small_group_suppressed"]
+        summary.loc[mask, ["attrition_count", "attrition_rate_pct"]] = None
 
     if numeric_cols:
         for col in numeric_cols[:4]:

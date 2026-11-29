@@ -25,3 +25,6 @@ Thumbs.db
 
 # Temporary monitoring backups
 artifacts/monitoring/*.corrupt.*
+
+# Local agent skills metadata (preserved on disk, excluded from git tracking)
+.agents/
