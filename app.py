@@ -143,7 +143,7 @@ def render_sidebar() -> str:
         )
 
         if source_mode == "Original Dataset":
-            if st.button("Reload Original Dataset", use_container_width=True):
+            if st.button("Reload Original Dataset", width="stretch"):
                 res = load_original_dataset()
                 st.session_state["ingestion_result"] = res
                 if res.success:
@@ -281,17 +281,17 @@ def render_dataset_explorer(df: pd.DataFrame | None, target_col: str | None, sch
         st.subheader(f"Target Distribution: {target_col}")
         t_df = compute_target_breakdown(df, target_col)
         fig = px.bar(t_df, x=target_col, y="count", text="percentage", title=f"Class Balance ({target_col})")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     st.subheader("Numerical Summary")
     if not summary.numeric_summary.empty:
-        st.dataframe(summary.numeric_summary, use_container_width=True)
+        st.dataframe(summary.numeric_summary, width="stretch")
     else:
         st.info("No numerical columns detected.")
 
     st.subheader("Categorical Summary")
     if not summary.categorical_summary.empty:
-        st.dataframe(summary.categorical_summary, use_container_width=True)
+        st.dataframe(summary.categorical_summary, width="stretch")
     else:
         st.info("No categorical columns detected.")
 
@@ -299,11 +299,11 @@ def render_dataset_explorer(df: pd.DataFrame | None, target_col: str | None, sch
     if not corr.empty:
         st.subheader("Numerical Correlation Matrix")
         fig_corr = px.imshow(corr, text_auto=".2f", aspect="auto", color_continuous_scale="RdBu_r", zmin=-1, zmax=1)
-        st.plotly_chart(fig_corr, use_container_width=True)
+        st.plotly_chart(fig_corr, width="stretch")
 
     st.subheader("Sample Preview (First 20 Rows, Identifiers Hidden)")
     safe_cols = [c for c in df.columns if c not in schema.identifier_columns_detected]
-    st.dataframe(df[safe_cols].head(20), use_container_width=True)
+    st.dataframe(df[safe_cols].head(20), width="stretch")
 
 
 def render_data_quality(df: pd.DataFrame | None, schema) -> None:
@@ -319,7 +319,7 @@ def render_data_quality(df: pd.DataFrame | None, schema) -> None:
     c3.metric("Identifier Columns Flagged", len(schema.identifier_columns_detected))
 
     st.subheader("Column-Level Completeness & Types")
-    st.dataframe(summary.missing_by_column, use_container_width=True)
+    st.dataframe(summary.missing_by_column, width="stretch")
 
     if schema.actionable_messages:
         st.subheader("Actionable Findings")
@@ -480,7 +480,7 @@ def render_model_evaluation(df: pd.DataFrame | None, target_col: str | None) -> 
         columns=["Pred 0", "Pred 1"],
     )
     fig_cm = px.imshow(cm_df, text_auto=True, color_continuous_scale="Blues", title="Confusion Matrix")
-    st.plotly_chart(fig_cm, use_container_width=True)
+    st.plotly_chart(fig_cm, width="stretch")
 
     if df is not None and target_col and target_col in df.columns:
         if all(c in df.columns for c in bundle.feature_cols):
@@ -503,7 +503,7 @@ def render_model_comparison() -> None:
         return
 
     comp_df = compare_models(models)
-    st.dataframe(comp_df, use_container_width=True)
+    st.dataframe(comp_df, width="stretch")
 
     melted = comp_df.melt(
         id_vars=["model_name", "version_tag"],
@@ -519,7 +519,7 @@ def render_model_comparison() -> None:
         barmode="group",
         title="Model Performance Comparison",
     )
-    st.plotly_chart(fig, use_container_width=True)
+    st.plotly_chart(fig, width="stretch")
 
 
 def render_prediction_explorer(df: pd.DataFrame | None, schema) -> None:
@@ -559,7 +559,7 @@ def render_prediction_explorer(df: pd.DataFrame | None, schema) -> None:
                             y="count",
                             title="Aggregate Score Distribution",
                         )
-                        st.plotly_chart(fig, use_container_width=True)
+                        st.plotly_chart(fig, width="stretch")
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"Batch prediction failed: {exc}")
 
@@ -638,8 +638,8 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
             orientation="h",
             title=f"Global Feature Importance ({global_res.method_used})",
         )
-        st.plotly_chart(fig, use_container_width=True)
-        st.dataframe(global_res.importance_df, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
+        st.dataframe(global_res.importance_df, width="stretch")
 
     st.divider()
     st.subheader("Local Explanation (Selected Demonstration Record)")
@@ -663,8 +663,8 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
             )
         )
         fig_l.update_layout(title="Local Feature Contributions", yaxis={"autorange": "reversed"})
-        st.plotly_chart(fig_l, use_container_width=True)
-        st.dataframe(l_res.contributions_df, use_container_width=True)
+        st.plotly_chart(fig_l, width="stretch")
+        st.dataframe(l_res.contributions_df, width="stretch")
 
 
 def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
@@ -695,16 +695,16 @@ def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, 
     if schema.categorical_columns:
         cat_col = st.selectbox("Group By Categorical Feature", schema.categorical_columns)
         grp_df = compute_group_summary(df, cat_col, target_col=target_col, numeric_cols=schema.numerical_columns)
-        st.dataframe(grp_df, use_container_width=True)
+        st.dataframe(grp_df, width="stretch")
         y_metric = "attrition_rate_pct" if "attrition_rate_pct" in grp_df.columns else "headcount"
         fig = px.bar(grp_df, x=cat_col, y=y_metric, title=f"Aggregate {y_metric} by {cat_col}")
-        st.plotly_chart(fig, use_container_width=True)
+        st.plotly_chart(fig, width="stretch")
 
     if schema.numerical_columns:
         num_col = st.selectbox("Inspect Numerical Distribution", schema.numerical_columns)
         num_comp = compute_numerical_comparison(df, num_col, target_col=target_col)
         if not num_comp.empty:
-            st.dataframe(num_comp, use_container_width=True)
+            st.dataframe(num_comp, width="stretch")
         fig_hist = px.histogram(
             df,
             x=num_col,
@@ -712,7 +712,7 @@ def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, 
             barmode="overlay",
             title=f"Distribution of {num_col}",
         )
-        st.plotly_chart(fig_hist, use_container_width=True)
+        st.plotly_chart(fig_hist, width="stretch")
 
 
 def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> None:
@@ -768,10 +768,16 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
             st.write(f"- {r}")
         if report.numerical_drift:
             st.subheader("Numerical Drift (PSI & KS Test)")
-            st.dataframe(pd.DataFrame(report.numerical_drift), use_container_width=True)
+            st.dataframe(pd.DataFrame(report.numerical_drift), width="stretch")
         if report.categorical_drift:
             st.subheader("Categorical Drift")
-            st.dataframe(pd.DataFrame(report.categorical_drift), use_container_width=True)
+            cat_df = pd.DataFrame(report.categorical_drift).copy()
+            for list_col in ("unseen_categories", "disappeared_categories"):
+                if list_col in cat_df.columns:
+                    cat_df[list_col] = cat_df[list_col].apply(
+                        lambda v: ", ".join(map(str, v)) if isinstance(v, list) and v else "None"
+                    )
+            st.dataframe(cat_df, width="stretch")
         if report.delayed_performance:
             st.subheader("Delayed Ground-Truth Performance")
             st.json(report.delayed_performance)
@@ -782,6 +788,8 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
     if hist_warn:
         st.warning(hist_warn)
     if history:
+        import io
+
         csv_data = export_monitoring_summary_csv(history)
         st.download_button(
             "Download Aggregate Monitoring CSV",
@@ -789,7 +797,7 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
             file_name="monitoring_summary.csv",
             mime="text/csv",
         )
-        st.dataframe(pd.read_csv(pd.io.common.StringIO(csv_data)), use_container_width=True)
+        st.dataframe(pd.read_csv(io.StringIO(csv_data)), width="stretch")
     else:
         st.info("No monitoring runs recorded yet.")
 

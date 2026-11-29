@@ -223,9 +223,10 @@ def validate_dataset_schema(
                     coerced = pd.to_numeric(df[col], errors="coerce")
                     non_null_orig = int(df[col].notna().sum())
                     non_null_coerced = int(coerced.notna().sum())
-                    if non_null_orig > 0 and non_null_coerced == 0:
+                    if non_null_orig > 0 and non_null_coerced < non_null_orig:
+                        bad_count = non_null_orig - non_null_coerced
                         incompatible_dtypes[col] = (
-                            f"Expected numeric values in '{col}', found non-numeric '{df[col].dtype}'."
+                            f"Expected numeric values in '{col}', found {bad_count} invalid non-numeric value(s)."
                         )
 
         is_model_compat = len(missing_req) == 0 and len(incompatible_dtypes) == 0 and len(dup_cols) == 0
