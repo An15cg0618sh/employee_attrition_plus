@@ -1,0 +1,743 @@
+"""FastAPI backend serving the Employee Attrition & Responsible Workforce Analytics web app."""
+
+from __future__ import annotations
+
+import math
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pandas as pd
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.responses import FileResponse, PlainTextResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from src.artifact_manager import load_protected_model
+from src.attrition import predict_attrition_batch, predict_single_record
+from src.config import (
+    DEFAULT_CV_FOLDS,
+    DEFAULT_TEST_SIZE,
+    DOCS_DIR,
+    ORIGINAL_FEATURE_COLS,
+    ORIGINAL_TARGET_COL,
+    RANDOM_STATE,
+    RESPONSIBLE_AI_NOTICE,
+)
+from src.data_ingestion import IngestionResult, load_csv_bytes, load_original_dataset
+from src.explainability import compute_global_explanation, compute_local_explanation
+from src.exploratory_analysis import (
+    compute_correlation_matrix,
+    compute_dataset_summary,
+    compute_target_breakdown,
+)
+from src.model_comparison import compare_models
+from src.model_monitoring import (
+    build_reference_profile,
+    export_monitoring_summary_csv,
+    load_monitoring_history,
+    load_reference_profile,
+    run_monitoring_check,
+    save_monitoring_run,
+    save_reference_profile,
+)
+from src.model_training import SUPPORTED_MODEL_TYPES, TrainedModelBundle, train_model_pipeline
+from src.optimization import optimize_model_pipeline
+from src.reporting import generate_model_summary_markdown
+from src.schema_validation import SchemaValidationReport, validate_dataset_schema
+from src.workforce_analytics import (
+    compute_group_summary,
+    compute_numerical_comparison,
+    compute_workforce_overview,
+)
+
+FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+
+
+def _json_safe(val: Any) -> Any:
+    """Convert numpy/pandas scalars and NaN/Inf to JSON-safe Python primitives."""
+    if val is None:
+        return None
+    if isinstance(val, dict):
+        return {str(k): _json_safe(v) for k, v in val.items()}
+    if isinstance(val, (list, tuple, np.ndarray)):
+        return [_json_safe(v) for v in val]
+    if isinstance(val, (np.bool_, bool)):
+        return bool(val)
+    if isinstance(val, (np.integer, int)):
+        return int(val)
+    if isinstance(val, (np.floating, float)):
+        f = float(val)
+        return None if (math.isnan(f) or math.isinf(f)) else f
+    if pd.isna(val):
+        return None
+    return val
+
+
+def _df_to_records(df: pd.DataFrame) -> list[dict[str, Any]]:
+    if df.empty:
+        return []
+    return [{str(k): _json_safe(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
+
+
+class AppState:
+    """In-memory server state isolating protected artifacts from session models."""
+
+    def __init__(self) -> None:
+        self.dataset_source_mode: str = "Original Dataset"
+        self.ingestion_result: IngestionResult | None = None
+        self.active_dataset_fp: str | None = None
+        self.target_column: str | None = ORIGINAL_TARGET_COL
+        self.baseline_bundle: TrainedModelBundle | None = None
+        self.optimized_bundle: TrainedModelBundle | None = None
+        self.custom_bundles: dict[str, TrainedModelBundle] = {}
+        self.selected_model_key: str = "optimized"
+        self.last_train_split: tuple[Any, ...] | None = None
+        self.global_explanations: dict[str, Any] = {}
+        self.local_explanation: tuple[str, int, Any] | None = None
+        self.last_monitoring_report: Any = None
+        self._initialized: bool = False
+
+    def ensure_initialized(self) -> None:
+        if self._initialized:
+            return
+        base_res = load_protected_model("baseline")
+        opt_res = load_protected_model("optimized")
+        if base_res.bundle is not None:
+            self.baseline_bundle = base_res.bundle
+        if opt_res.bundle is not None:
+            self.optimized_bundle = opt_res.bundle
+        if opt_res.bundle is None and base_res.bundle is not None:
+            self.selected_model_key = "baseline"
+
+        orig = load_original_dataset()
+        self.ingestion_result = orig
+        if orig.success:
+            self.active_dataset_fp = orig.dataset_fingerprint
+        self._initialized = True
+
+    def available_models(self) -> dict[str, TrainedModelBundle]:
+        self.ensure_initialized()
+        models: dict[str, TrainedModelBundle] = {}
+        if self.baseline_bundle is not None:
+            models["baseline"] = self.baseline_bundle
+        if self.optimized_bundle is not None:
+            models["optimized"] = self.optimized_bundle
+        for k, b in self.custom_bundles.items():
+            models[f"custom:{k}"] = b
+        return models
+
+    def active_model(self) -> TrainedModelBundle | None:
+        models = self.available_models()
+        if self.selected_model_key in models:
+            return models[self.selected_model_key]
+        return next(iter(models.values()), None)
+
+    def active_df_and_schema(
+        self,
+    ) -> tuple[IngestionResult | None, pd.DataFrame | None, str | None, SchemaValidationReport | None]:
+        self.ensure_initialized()
+        ing = self.ingestion_result
+        if ing is None or not ing.success or ing.df is None:
+            return ing, None, None, None
+        target_col = None if self.target_column in (None, "(Unlabeled)") else self.target_column
+        model = self.active_model()
+        schema = validate_dataset_schema(
+            ing.df,
+            target_col=target_col,
+            required_features=model.feature_cols if model else None,
+            expected_numerical=model.numerical_cols if model else None,
+            duplicate_columns=ing.duplicate_columns,
+        )
+        return ing, ing.df, target_col, schema
+
+
+state = AppState()
+app = FastAPI(
+    title="Employee Attrition & Responsible Workforce Analytics API",
+    version="2.0.0",
+)
+
+if FRONTEND_DIR.exists():
+    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+
+
+class TargetUpdateRequest(BaseModel):
+    target_column: str
+
+
+class ModelSelectRequest(BaseModel):
+    model_key: str
+
+
+class TrainRequest(BaseModel):
+    feature_cols: list[str]
+    model_type: str = "random_forest"
+    test_size: float = Field(default=DEFAULT_TEST_SIZE, ge=0.1, le=0.4)
+    cv_folds: int = Field(default=DEFAULT_CV_FOLDS, ge=2, le=10)
+    use_class_weight: bool = True
+
+
+class OptimizeRequest(BaseModel):
+    n_iter: int = Field(default=6, ge=2, le=15)
+    cv_folds: int = Field(default=3, ge=2, le=5)
+
+
+class BatchPredictRequest(BaseModel):
+    threshold: float = Field(default=0.5, ge=0.05, le=0.95)
+
+
+class SinglePredictRequest(BaseModel):
+    record: dict[str, Any]
+    threshold: float = Field(default=0.5, ge=0.05, le=0.95)
+
+
+class GlobalExplainRequest(BaseModel):
+    max_samples: int = Field(default=150, ge=20, le=300)
+
+
+class LocalExplainRequest(BaseModel):
+    row_index: int = Field(default=0, ge=0)
+
+
+@app.get("/", include_in_schema=False)
+def serve_index() -> FileResponse:
+    index_path = FRONTEND_DIR / "index.html"
+    if not index_path.exists():
+        raise HTTPException(status_code=404, detail="Frontend index.html not found.")
+    return FileResponse(index_path)
+
+
+@app.get("/api/health")
+def health() -> dict[str, Any]:
+    state.ensure_initialized()
+    models = state.available_models()
+    ing, _, target_col, _ = state.active_df_and_schema()
+    return {
+        "status": "ok",
+        "dataset_loaded": bool(ing and ing.success),
+        "dataset_name": ing.source_name if ing else None,
+        "dataset_fingerprint": state.active_dataset_fp,
+        "target_column": target_col or "(Unlabeled)",
+        "selected_model_key": state.selected_model_key,
+        "available_models": [
+            {
+                "key": k,
+                "model_id": b.model_id,
+                "model_name": b.model_name,
+                "version_tag": b.version_tag,
+                "is_custom_session": b.is_custom_session,
+                "is_optimized": b.is_optimized,
+            }
+            for k, b in models.items()
+        ],
+    }
+
+
+@app.get("/api/overview")
+def get_overview() -> dict[str, Any]:
+    ing, df, target_col, schema = state.active_df_and_schema()
+    models = state.available_models()
+    active = state.active_model()
+
+    if df is None or schema is None or ing is None:
+        return {
+            "responsible_ai_notice": RESPONSIBLE_AI_NOTICE,
+            "dataset_loaded": False,
+            "errors": ing.errors if ing else ["No dataset loaded."],
+        }
+
+    overview = compute_workforce_overview(df, target_col=target_col)
+    return {
+        "responsible_ai_notice": RESPONSIBLE_AI_NOTICE,
+        "dataset_loaded": True,
+        "source_mode": state.dataset_source_mode,
+        "source_name": ing.source_name,
+        "columns": list(df.columns),
+        "target_column": target_col or "(Unlabeled)",
+        "dataset_fingerprint": state.active_dataset_fp,
+        "snapshot": {
+            "raw_rows": schema.row_count,
+            "deduplicated_rows": schema.row_count - schema.duplicate_row_count,
+            "duplicate_rows": schema.duplicate_row_count,
+            "col_count": schema.col_count,
+            "retained_count": overview.retained_count,
+            "attrition_count": overview.attrition_count,
+            "attrition_rate": overview.attrition_rate,
+            "loaded_models_count": len(models),
+        },
+        "readiness": {
+            "can_explore": schema.can_explore,
+            "can_predict": schema.can_predict,
+            "can_train": schema.can_train,
+            "can_monitor": schema.can_monitor,
+            "is_labeled": schema.is_labeled,
+            "numerical_columns": schema.numerical_columns,
+            "categorical_columns": schema.categorical_columns,
+            "identifier_columns_detected": schema.identifier_columns_detected,
+            "actionable_messages": schema.actionable_messages,
+        },
+        "active_model": active.to_metadata_dict() if active else None,
+        "supported_model_types": SUPPORTED_MODEL_TYPES,
+    }
+
+
+@app.post("/api/dataset/reload")
+def reload_original_dataset() -> dict[str, Any]:
+    res = load_original_dataset()
+    if not res.success:
+        raise HTTPException(status_code=500, detail="; ".join(res.errors))
+    state.dataset_source_mode = "Original Dataset"
+    state.ingestion_result = res
+    state.active_dataset_fp = res.dataset_fingerprint
+    state.target_column = ORIGINAL_TARGET_COL
+    state.local_explanation = None
+    return get_overview()
+
+
+@app.post("/api/dataset/upload")
+async def upload_custom_csv(file: UploadFile = File(...)) -> dict[str, Any]:
+    raw_bytes = await file.read()
+    res = load_csv_bytes(raw_bytes, source_name=file.filename or "uploaded.csv")
+    if not res.success or res.df is None:
+        raise HTTPException(status_code=400, detail="; ".join(res.errors))
+
+    state.dataset_source_mode = "Custom CSV Upload"
+    if res.dataset_fingerprint != state.active_dataset_fp:
+        state.ingestion_result = res
+        state.active_dataset_fp = res.dataset_fingerprint
+        state.local_explanation = None
+        if ORIGINAL_TARGET_COL in res.df.columns:
+            state.target_column = ORIGINAL_TARGET_COL
+        else:
+            state.target_column = "(Unlabeled)"
+    return get_overview()
+
+
+@app.post("/api/dataset/target")
+def set_target_column(req: TargetUpdateRequest) -> dict[str, Any]:
+    _, df, _, _ = state.active_df_and_schema()
+    if df is None:
+        raise HTTPException(status_code=400, detail="No dataset loaded.")
+    if req.target_column != "(Unlabeled)" and req.target_column not in df.columns:
+        raise HTTPException(status_code=400, detail=f"Column '{req.target_column}' not found.")
+    state.target_column = req.target_column
+    state.local_explanation = None
+    return get_overview()
+
+
+@app.get("/api/explorer")
+def get_explorer() -> dict[str, Any]:
+    _, df, target_col, schema = state.active_df_and_schema()
+    if df is None or schema is None:
+        raise HTTPException(status_code=400, detail="No valid dataset loaded.")
+
+    summary = compute_dataset_summary(df, schema.numerical_columns, schema.categorical_columns)
+    corr = compute_correlation_matrix(df, schema.numerical_columns)
+    target_breakdown = (
+        _df_to_records(compute_target_breakdown(df, target_col))
+        if (target_col and target_col in df.columns)
+        else []
+    )
+    safe_cols = [c for c in df.columns if c not in schema.identifier_columns_detected]
+    return {
+        "row_count": summary.row_count,
+        "col_count": summary.col_count,
+        "duplicate_rows": summary.duplicate_rows,
+        "total_missing_cells": summary.total_missing_cells,
+        "missing_pct": summary.missing_pct,
+        "target_column": target_col,
+        "target_breakdown": target_breakdown,
+        "numeric_summary": _df_to_records(summary.numeric_summary),
+        "categorical_summary": _df_to_records(summary.categorical_summary),
+        "correlation": {
+            "columns": list(corr.columns),
+            "matrix": _json_safe(corr.values.tolist()) if not corr.empty else [],
+        },
+        "preview_columns": safe_cols,
+        "preview_rows": _df_to_records(df[safe_cols].head(20)),
+    }
+
+
+@app.get("/api/quality")
+def get_quality() -> dict[str, Any]:
+    _, df, _, schema = state.active_df_and_schema()
+    if df is None or schema is None:
+        raise HTTPException(status_code=400, detail="No valid dataset loaded.")
+    summary = compute_dataset_summary(df, schema.numerical_columns, schema.categorical_columns)
+    return {
+        "duplicate_columns": schema.duplicate_columns,
+        "duplicate_rows": summary.duplicate_rows,
+        "identifier_columns_detected": schema.identifier_columns_detected,
+        "missing_by_column": _df_to_records(summary.missing_by_column),
+        "actionable_messages": schema.actionable_messages,
+        "is_valid_tabular": schema.is_valid_tabular,
+    }
+
+
+@app.post("/api/models/select")
+def select_model(req: ModelSelectRequest) -> dict[str, Any]:
+    models = state.available_models()
+    if req.model_key not in models:
+        raise HTTPException(status_code=404, detail=f"Model '{req.model_key}' not found.")
+    state.selected_model_key = req.model_key
+    state.local_explanation = None
+    return get_overview()
+
+
+@app.get("/api/models/comparison")
+def get_model_comparison() -> dict[str, Any]:
+    models = list(state.available_models().values())
+    comp_df = compare_models(models)
+    return {
+        "models": _df_to_records(comp_df),
+        "details": [b.to_metadata_dict() for b in models],
+    }
+
+
+@app.post("/api/models/train")
+def train_model(req: TrainRequest) -> dict[str, Any]:
+    _, df, target_col, schema = state.active_df_and_schema()
+    if df is None or schema is None or not schema.can_train or target_col is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Training requires a valid labeled dataset with a binary target column.",
+        )
+    if not req.feature_cols:
+        raise HTTPException(status_code=400, detail="Select at least one feature column.")
+
+    is_original = (
+        state.dataset_source_mode == "Original Dataset"
+        and set(req.feature_cols) == set(ORIGINAL_FEATURE_COLS)
+        and target_col == ORIGINAL_TARGET_COL
+    )
+    try:
+        bundle, X_tr, X_te, y_tr, y_te = train_model_pipeline(
+            df=df,
+            feature_cols=req.feature_cols,
+            target_col=target_col,
+            model_type=req.model_type,
+            test_size=req.test_size,
+            cv_folds=req.cv_folds,
+            random_state=RANDOM_STATE,
+            use_class_weight=req.use_class_weight,
+            version_tag=f"session-{req.model_type}",
+            is_custom_session=not is_original,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    state.last_train_split = (bundle, X_tr, X_te, y_tr, y_te)
+    if is_original:
+        state.baseline_bundle = bundle
+        state.selected_model_key = "baseline"
+    else:
+        state.custom_bundles[bundle.model_id] = bundle
+        state.selected_model_key = f"custom:{bundle.model_id}"
+
+    return {
+        "message": f"Trained {bundle.model_name} (Test F1: {bundle.metrics.f1:.4f}). Protected disk artifacts untouched.",
+        "model": bundle.to_metadata_dict(),
+        "selected_model_key": state.selected_model_key,
+    }
+
+
+@app.post("/api/models/optimize")
+def optimize_model(req: OptimizeRequest) -> dict[str, Any]:
+    if state.last_train_split is None:
+        raise HTTPException(
+            status_code=400,
+            detail="Train a baseline model first so the exact train/test split is preserved.",
+        )
+    base_b, X_tr, X_te, y_tr, y_te = state.last_train_split
+    try:
+        opt_b, summary = optimize_model_pipeline(
+            X_train=X_tr,
+            y_train=y_tr,
+            X_test=X_te,
+            y_test=y_te,
+            feature_cols=base_b.feature_cols,
+            numerical_cols=base_b.numerical_cols,
+            categorical_cols=base_b.categorical_cols,
+            target_col=base_b.target_col,
+            target_mapping=base_b.target_mapping,
+            dataset_fingerprint=base_b.dataset_fingerprint,
+            model_type=base_b.model_type,
+            n_iter=req.n_iter,
+            cv_folds=req.cv_folds,
+            random_state=RANDOM_STATE,
+            version_tag=f"opt-{base_b.model_type}",
+            is_custom_session=base_b.is_custom_session,
+        )
+    except Exception as exc:  # noqa: BLE001
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    if not base_b.is_custom_session:
+        state.optimized_bundle = opt_b
+        state.selected_model_key = "optimized"
+    else:
+        state.custom_bundles[opt_b.model_id] = opt_b
+        state.selected_model_key = f"custom:{opt_b.model_id}"
+
+    return {
+        "message": f"Optimization complete (Test F1: {opt_b.metrics.f1:.4f}).",
+        "model": opt_b.to_metadata_dict(),
+        "search_summary": _json_safe(summary),
+        "selected_model_key": state.selected_model_key,
+    }
+
+
+@app.post("/api/predict/batch")
+def predict_batch(req: BatchPredictRequest) -> dict[str, Any]:
+    bundle = state.active_model()
+    if bundle is None:
+        raise HTTPException(status_code=400, detail="No active model loaded.")
+    _, df, _, schema = state.active_df_and_schema()
+    if df is None or schema is None or not schema.can_predict:
+        raise HTTPException(
+            status_code=400,
+            detail="Current dataset is incompatible with the active model. "
+            + (" ".join(schema.actionable_messages) if schema else ""),
+        )
+    summary, _, _ = predict_attrition_batch(bundle, df, threshold=req.threshold)
+    return {
+        "total_records": summary.total_records,
+        "predicted_positive_count": summary.predicted_positive_count,
+        "predicted_negative_count": summary.predicted_negative_count,
+        "predicted_positive_rate": summary.predicted_positive_rate,
+        "mean_probability": summary.mean_probability,
+        "probability_bins": _df_to_records(summary.probability_bins),
+        "model_version": summary.model_version,
+        "notice": summary.notice,
+    }
+
+
+@app.get("/api/predict/sample-record/{row_index}")
+def get_sample_record(row_index: int) -> dict[str, Any]:
+    bundle = state.active_model()
+    if bundle is None:
+        raise HTTPException(status_code=400, detail="No active model loaded.")
+    _, df, _, _ = state.active_df_and_schema()
+    if df is None or not all(c in df.columns for c in bundle.feature_cols):
+        return {
+            "record": {c: 0 for c in bundle.feature_cols},
+            "options": {},
+            "max_index": 0,
+        }
+    idx = max(0, min(row_index, len(df) - 1))
+    record = {c: _json_safe(df[c].iloc[idx]) for c in bundle.feature_cols}
+    options = {
+        c: sorted(df[c].dropna().astype(str).unique().tolist())
+        for c in bundle.categorical_cols
+        if c in df.columns
+    }
+    return {"record": record, "options": options, "max_index": len(df) - 1}
+
+
+@app.post("/api/predict/single")
+def predict_single(req: SinglePredictRequest) -> dict[str, Any]:
+    bundle = state.active_model()
+    if bundle is None:
+        raise HTTPException(status_code=400, detail="No active model loaded.")
+    res = predict_single_record(bundle, req.record, threshold=req.threshold)
+    return {
+        "predicted_label": res.predicted_label,
+        "predicted_probability": res.predicted_probability,
+        "risk_band": res.risk_band,
+        "threshold_used": res.threshold_used,
+        "model_version": res.model_version,
+        "notice": res.notice,
+    }
+
+
+@app.post("/api/explain/global")
+def explain_global(req: GlobalExplainRequest) -> dict[str, Any]:
+    bundle = state.active_model()
+    _, df, target_col, schema = state.active_df_and_schema()
+    if bundle is None or df is None or schema is None or not schema.can_predict:
+        raise HTTPException(
+            status_code=400,
+            detail="Load a schema-compatible dataset and active model first.",
+        )
+
+    cache_key = f"{bundle.model_fingerprint}:{state.active_dataset_fp}:{req.max_samples}"
+    cached = state.global_explanations.get(cache_key)
+    if cached is None:
+        y_series = None
+        if target_col and target_col in df.columns and schema.target_validation and schema.target_validation.is_valid:
+            y_series = df[target_col].map(schema.target_validation.mapping)
+        cached = compute_global_explanation(bundle, df, y_sample=y_series, max_samples=req.max_samples)
+        state.global_explanations[cache_key] = cached
+
+    return {
+        "method_used": cached.method_used,
+        "importance": _df_to_records(cached.importance_df),
+        "fallback_reason": cached.fallback_reason,
+        "disclaimer": cached.disclaimer,
+        "cache_key": cached.cache_key,
+    }
+
+
+@app.post("/api/explain/local")
+def explain_local(req: LocalExplainRequest) -> dict[str, Any]:
+    bundle = state.active_model()
+    _, df, _, schema = state.active_df_and_schema()
+    if bundle is None or df is None or schema is None or not schema.can_predict:
+        raise HTTPException(
+            status_code=400,
+            detail="Load a schema-compatible dataset and active model first.",
+        )
+    idx = max(0, min(req.row_index, len(df) - 1))
+    res = compute_local_explanation(bundle, df.iloc[[idx]])
+    cache_key = f"{bundle.model_fingerprint}:{state.active_dataset_fp}"
+    state.local_explanation = (cache_key, idx, res)
+    return {
+        "row_index": idx,
+        "method_used": res.method_used,
+        "predicted_probability": res.predicted_probability,
+        "base_value": res.base_value,
+        "contributions": _df_to_records(res.contributions_df),
+        "fallback_reason": res.fallback_reason,
+        "disclaimer": res.disclaimer,
+    }
+
+
+@app.get("/api/analytics")
+def get_workforce_analytics(
+    group_col: str | None = Query(default=None),
+    num_col: str | None = Query(default=None),
+) -> dict[str, Any]:
+    _, df, target_col, schema = state.active_df_and_schema()
+    if df is None or schema is None:
+        raise HTTPException(status_code=400, detail="No valid dataset loaded.")
+
+    overview = compute_workforce_overview(df, target_col=target_col)
+    sel_cat = group_col if (group_col in schema.categorical_columns) else (
+        schema.categorical_columns[0] if schema.categorical_columns else None
+    )
+    sel_num = num_col if (num_col in schema.numerical_columns) else (
+        schema.numerical_columns[0] if schema.numerical_columns else None
+    )
+
+    group_summary = (
+        _df_to_records(
+            compute_group_summary(
+                df, sel_cat, target_col=target_col, numeric_cols=schema.numerical_columns
+            )
+        )
+        if sel_cat
+        else []
+    )
+    num_comparison = (
+        _df_to_records(compute_numerical_comparison(df, sel_num, target_col=target_col))
+        if sel_num
+        else []
+    )
+
+    histogram_bins: list[dict[str, Any]] = []
+    if sel_num and sel_num in df.columns:
+        vals = pd.to_numeric(df[sel_num], errors="coerce").dropna()
+        if not vals.empty:
+            counts, edges = np.histogram(vals, bins=12)
+            for i in range(len(counts)):
+                histogram_bins.append(
+                    {
+                        "range": f"{edges[i]:.2f}–{edges[i + 1]:.2f}",
+                        "count": int(counts[i]),
+                    }
+                )
+
+    return {
+        "notice": overview.notice,
+        "overview": {
+            "total_records": overview.total_records,
+            "retained_count": overview.retained_count,
+            "attrition_count": overview.attrition_count,
+            "attrition_rate": overview.attrition_rate,
+            "duplicate_rows": schema.duplicate_row_count,
+            "identifier_columns_excluded": overview.identifier_columns_excluded,
+        },
+        "categorical_columns": schema.categorical_columns,
+        "numerical_columns": schema.numerical_columns,
+        "selected_group_col": sel_cat,
+        "selected_num_col": sel_num,
+        "group_summary": group_summary,
+        "numerical_comparison": num_comparison,
+        "histogram_bins": histogram_bins,
+    }
+
+
+@app.post("/api/monitoring/run")
+async def run_monitoring(file: UploadFile = File(...)) -> dict[str, Any]:
+    _, df, target_col, _ = state.active_df_and_schema()
+    ref_profile = load_reference_profile()
+    if ref_profile is None and df is not None:
+        from src.schema_validation import infer_column_types
+
+        num_c, cat_c, _ = infer_column_types(df, exclude_cols=[target_col] if target_col else [])
+        ref_profile = build_reference_profile(df, num_c + cat_c, num_c, cat_c, target_col=target_col)
+        save_reference_profile(ref_profile)
+
+    if ref_profile is None:
+        raise HTTPException(status_code=400, detail="No reference profile available.")
+
+    raw_bytes = await file.read()
+    ing = load_csv_bytes(raw_bytes, source_name=file.filename or "batch.csv")
+    if not ing.success or ing.df is None:
+        raise HTTPException(status_code=400, detail="; ".join(ing.errors))
+
+    report = run_monitoring_check(
+        ing.df, ref_profile, bundle=state.active_model(), target_col=target_col
+    )
+    save_monitoring_run(report)
+    state.last_monitoring_report = report
+    return _json_safe(report.to_dict())
+
+
+@app.get("/api/monitoring/history")
+def get_monitoring_history() -> dict[str, Any]:
+    ref_profile = load_reference_profile()
+    history, warn = load_monitoring_history()
+    return {
+        "reference_fingerprint": ref_profile.get("reference_fingerprint") if ref_profile else None,
+        "reference_rows": ref_profile.get("row_count") if ref_profile else None,
+        "warning": warn,
+        "history": _json_safe(history),
+        "last_report": _json_safe(state.last_monitoring_report.to_dict())
+        if state.last_monitoring_report
+        else None,
+    }
+
+
+@app.get("/api/monitoring/export", response_class=PlainTextResponse)
+def export_monitoring_csv() -> PlainTextResponse:
+    history, _ = load_monitoring_history()
+    csv_text = export_monitoring_summary_csv(history)
+    return PlainTextResponse(
+        content=csv_text,
+        media_type="text/csv",
+        headers={"Content-Disposition": 'attachment; filename="monitoring_summary.csv"'},
+    )
+
+
+@app.get("/api/reports/summary")
+def get_reports_summary() -> dict[str, Any]:
+    models = list(state.available_models().values())
+    md_report = generate_model_summary_markdown(models)
+    doc_files = sorted(p.name for p in DOCS_DIR.glob("*.md")) if DOCS_DIR.exists() else []
+    return {
+        "markdown": md_report,
+        "docs": doc_files,
+    }
+
+
+@app.get("/api/reports/doc/{doc_name}")
+def get_doc_content(doc_name: str) -> dict[str, str]:
+    safe_name = Path(doc_name).name
+    doc_path = DOCS_DIR / safe_name
+    if not doc_path.exists() or doc_path.suffix.lower() != ".md":
+        raise HTTPException(status_code=404, detail="Documentation file not found.")
+    return {
+        "name": safe_name,
+        "content": doc_path.read_text(encoding="utf-8"),
+    }

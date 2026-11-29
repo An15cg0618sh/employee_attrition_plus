@@ -19,7 +19,8 @@
 | `src/model_monitoring.py` | Reference profiling, PSI, KS test, categorical drift, delayed performance, aggregate persistence |
 | `src/artifact_manager.py` | SHA-256 verified artifact loading/saving and custom session isolation |
 | `src/reporting.py` | Markdown summary report generation |
-| `app.py` | 11-page Streamlit dashboard with fingerprint-keyed session state |
+| `api.py` | FastAPI REST backend, session state management, and static frontend serving |
+| `frontend/` | Light-theme HTML/CSS/JS web dashboard (`index.html`, `styles.css`, `app.js`) |
 
 ## Data Flow
 

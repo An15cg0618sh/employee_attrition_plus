@@ -4,8 +4,9 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from streamlit.testing.v1 import AppTest
+from fastapi.testclient import TestClient
 
+from api import app, state
 from src.artifact_manager import load_protected_model
 from src.attrition import predict_attrition_batch
 from src.config import ORIGINAL_TARGET_COL
@@ -106,17 +107,20 @@ def test_cross_module_monitoring_fingerprint_and_aggregate_export(tmp_path: Path
 
 
 def test_dataset_switching_invalidates_local_explanation() -> None:
-    at = AppTest.from_file("app.py", default_timeout=30)
-    at.run()
-    assert not at.exception
-    orig_fp = at.session_state["active_dataset_fp"]
-    at.session_state["local_explanation"] = ("stale_key", 0, "stale")
+    client = TestClient(app)
+    r_orig = client.get("/api/overview")
+    assert r_orig.status_code == 200
+    orig_fp = r_orig.json()["dataset_fingerprint"]
+    state.local_explanation = ("stale_key", 0, "stale")
 
-    # Simulate switching to Custom CSV Upload and reloading Original Dataset
-    at.sidebar.radio[1].set_value("Custom CSV Upload").run()
-    assert not at.exception
-    at.sidebar.radio[1].set_value("Original Dataset").run()
-    at.sidebar.button[0].click().run()
-    assert not at.exception
-    assert at.session_state["active_dataset_fp"] == orig_fp
-    assert at.session_state["local_explanation"] is None
+    r_up = client.post(
+        "/api/dataset/upload",
+        files={"file": ("custom.csv", b"a,b\n1,2\n3,4\n", "text/csv")},
+    )
+    assert r_up.status_code == 200
+    assert state.local_explanation is None
+
+    r_rel = client.post("/api/dataset/reload")
+    assert r_rel.status_code == 200
+    assert r_rel.json()["dataset_fingerprint"] == orig_fp
+    assert state.local_explanation is None

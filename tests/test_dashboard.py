@@ -1,49 +1,69 @@
-"""Streamlit AppTest verification across all 11 navigation views and workflows."""
+"""FastAPI backend & frontend static serving verification tests."""
 
 from __future__ import annotations
 
-from streamlit.testing.v1 import AppTest
+from fastapi.testclient import TestClient
 
-from app import PAGES
-
-
-def test_app_renders_all_pages_without_exception() -> None:
-    at = AppTest.from_file("app.py", default_timeout=30)
-    at.run()
-    assert not at.exception
-
-    for page_name in PAGES:
-        at.sidebar.radio[0].set_value(page_name).run()
-        assert not at.exception, f"Page '{page_name}' raised an exception: {at.exception}"
+from api import app, state
 
 
-def test_rerun_preserves_loaded_models_without_retraining() -> None:
-    at = AppTest.from_file("app.py", default_timeout=30)
-    at.run()
-    assert not at.exception
-    base_id = at.session_state["baseline_bundle"].model_id
-    opt_id = at.session_state["optimized_bundle"].model_id
+def test_frontend_and_all_read_endpoints_respond_cleanly() -> None:
+    client = TestClient(app)
 
-    # Ordinary rerun should preserve exact same model bundles
-    at.run()
-    assert not at.exception
-    assert at.session_state["baseline_bundle"].model_id == base_id
-    assert at.session_state["optimized_bundle"].model_id == opt_id
+    r_root = client.get("/")
+    assert r_root.status_code == 200
+    assert "Workforce Analytics" in r_root.text
+
+    for endpoint in (
+        "/api/health",
+        "/api/overview",
+        "/api/explorer",
+        "/api/quality",
+        "/api/models/comparison",
+        "/api/analytics",
+        "/api/monitoring/history",
+        "/api/reports/summary",
+    ):
+        resp = client.get(endpoint)
+        assert resp.status_code == 200, f"{endpoint} failed: {resp.text}"
 
 
-def test_prediction_and_explainability_ui_workflows() -> None:
-    at = AppTest.from_file("app.py", default_timeout=30)
-    at.run()
+def test_prediction_and_explainability_api_workflows() -> None:
+    client = TestClient(app)
+    r_batch = client.post("/api/predict/batch", json={"threshold": 0.5})
+    assert r_batch.status_code == 200
+    assert r_batch.json()["total_records"] == 11582
 
-    # Prediction Explorer -> Run Aggregate Batch Prediction
-    at.sidebar.radio[0].set_value("Prediction Explorer").run()
-    assert not at.exception
-    at.button[0].click().run()
-    assert not at.exception
+    r_single = client.get("/api/predict/sample-record/0")
+    assert r_single.status_code == 200
+    rec = r_single.json()["record"]
 
-    # Explainable AI -> Compute Global Explanation
-    at.sidebar.radio[0].set_value("Explainable AI").run()
-    assert not at.exception
-    at.button[0].click().run()
-    assert not at.exception
-    assert len(at.session_state["global_explanations"]) >= 1
+    r_pred = client.post("/api/predict/single", json={"record": rec, "threshold": 0.5})
+    assert r_pred.status_code == 200
+    assert r_pred.json()["predicted_label"] in (0, 1)
+
+    r_glob = client.post("/api/explain/global", json={"max_samples": 50})
+    assert r_glob.status_code == 200
+    assert r_glob.json()["method_used"] == "SHAP"
+
+    r_loc = client.post("/api/explain/local", json={"row_index": 0})
+    assert r_loc.status_code == 200
+    assert len(r_loc.json()["contributions"]) > 0
+
+
+def test_custom_csv_upload_mismatch_and_reload() -> None:
+    client = TestClient(app)
+    r_up = client.post(
+        "/api/dataset/upload",
+        files={"file": ("mismatch.csv", b"col_a,col_b\n1,foo\n2,bar\n", "text/csv")},
+    )
+    assert r_up.status_code == 200
+    body = r_up.json()
+    assert body["readiness"]["can_explore"] is True
+    assert body["readiness"]["can_predict"] is False
+
+    # Reload original dataset to restore clean state
+    r_rel = client.post("/api/dataset/reload")
+    assert r_rel.status_code == 200
+    assert r_rel.json()["snapshot"]["raw_rows"] == 11582
+    assert state.active_dataset_fp is not None
