@@ -1,0 +1,161 @@
+{
+  "artifacts": {
+    "baseline": {
+      "filename": "baseline_model.joblib",
+      "sha256": "a8b708b98db21564a1b2770bb5752903bb287b30b7d6e0de94ff49b4ab5f6b32",
+      "registered_at": "2026-11-29T07:56:28.886428+00:00",
+      "metadata": {
+        "model_id": "random_forest_b2ad65d3",
+        "model_name": "Random Forest",
+        "model_type": "random_forest",
+        "version_tag": "baseline-v1",
+        "feature_cols": [
+          "satisfaction_level",
+          "last_evaluation",
+          "number_project",
+          "average_montly_hours",
+          "time_spend_company",
+          "Work_accident",
+          "promotion_last_5years",
+          "department",
+          "salary"
+        ],
+        "numerical_cols": [
+          "satisfaction_level",
+          "last_evaluation",
+          "number_project",
+          "average_montly_hours",
+          "time_spend_company",
+          "Work_accident",
+          "promotion_last_5years"
+        ],
+        "categorical_cols": [
+          "department",
+          "salary"
+        ],
+        "target_col": "quit",
+        "target_mapping": {
+          "1": 1,
+          "0": 0
+        },
+        "train_size": 9265,
+        "test_size": 2317,
+        "random_state": 42,
+        "dataset_fingerprint": "a11f6b8f807d3ef716563d02c70f229d0c96c015a9ac0de8eb77eda2d70563a8",
+        "model_fingerprint": "b2ad65d3f24999fc",
+        "metrics": {
+          "accuracy": 0.9793,
+          "precision": 0.9731,
+          "recall": 0.905,
+          "f1": 0.9378,
+          "roc_auc": 0.9822,
+          "pr_auc": 0.9676,
+          "confusion_matrix": [
+            [
+              1907,
+              10
+            ],
+            [
+              38,
+              362
+            ]
+          ],
+          "support": 2317,
+          "positive_rate_true": 0.1726,
+          "positive_rate_pred": 0.1606,
+          "warnings": []
+        },
+        "cv_metrics": {
+          "cv_f1_mean": 0.9389,
+          "cv_roc_auc_mean": 0.9815,
+          "cv_accuracy_mean": 0.9795,
+          "cv_folds": 5.0
+        },
+        "created_at": "2026-11-29T07:56:28.718265+00:00",
+        "is_custom_session": false,
+        "is_optimized": false,
+        "best_params": {}
+      }
+    },
+    "optimized": {
+      "filename": "optimized_model.joblib",
+      "sha256": "d95e4b6682466308468f82cca3f6b2c7de5d26e5add7ea09e9f9ec7182185e5b",
+      "registered_at": "2026-11-29T07:56:44.792765+00:00",
+      "metadata": {
+        "model_id": "random_forest_opt_e83f09ee",
+        "model_name": "Random Forest (Optimized)",
+        "model_type": "random_forest",
+        "version_tag": "optimized-v1",
+        "feature_cols": [
+          "satisfaction_level",
+          "last_evaluation",
+          "number_project",
+          "average_montly_hours",
+          "time_spend_company",
+          "Work_accident",
+          "promotion_last_5years",
+          "department",
+          "salary"
+        ],
+        "numerical_cols": [
+          "satisfaction_level",
+          "last_evaluation",
+          "number_project",
+          "average_montly_hours",
+          "time_spend_company",
+          "Work_accident",
+          "promotion_last_5years"
+        ],
+        "categorical_cols": [
+          "department",
+          "salary"
+        ],
+        "target_col": "quit",
+        "target_mapping": {
+          "1": 1,
+          "0": 0
+        },
+        "train_size": 9265,
+        "test_size": 2317,
+        "random_state": 42,
+        "dataset_fingerprint": "a11f6b8f807d3ef716563d02c70f229d0c96c015a9ac0de8eb77eda2d70563a8",
+        "model_fingerprint": "e83f09ee49b86550",
+        "metrics": {
+          "accuracy": 0.981,
+          "precision": 0.9837,
+          "recall": 0.905,
+          "f1": 0.9427,
+          "roc_auc": 0.983,
+          "pr_auc": 0.9686,
+          "confusion_matrix": [
+            [
+              1911,
+              6
+            ],
+            [
+              38,
+              362
+            ]
+          ],
+          "support": 2317,
+          "positive_rate_true": 0.1726,
+          "positive_rate_pred": 0.1588,
+          "warnings": []
+        },
+        "cv_metrics": {
+          "cv_f1_mean": 0.9438,
+          "cv_folds": 3.0
+        },
+        "created_at": "2026-11-29T07:56:44.627356+00:00",
+        "is_custom_session": false,
+        "is_optimized": true,
+        "best_params": {
+          "classifier__n_estimators": "250",
+          "classifier__min_samples_split": "10",
+          "classifier__min_samples_leaf": "1",
+          "classifier__max_depth": "14"
+        }
+      }
+    }
+  }
+}

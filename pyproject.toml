@@ -1,0 +1,18 @@
+[project]
+name = "employee-attrition-plus"
+version = "2.0.0"
+description = "Employee Attrition Prediction & Responsible Workforce Analytics with SHAP Explainable AI"
+readme = "README.md"
+requires-python = ">=3.10"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W"]
+ignore = ["E501"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["."]
