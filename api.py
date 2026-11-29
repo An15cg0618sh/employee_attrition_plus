@@ -296,6 +296,7 @@ def get_overview() -> dict[str, Any]:
 
 @app.post("/api/dataset/reload")
 def reload_original_dataset() -> dict[str, Any]:
+    state.ensure_initialized()
     res = load_original_dataset()
     if not res.success:
         raise HTTPException(status_code=500, detail="; ".join(res.errors))
@@ -309,6 +310,7 @@ def reload_original_dataset() -> dict[str, Any]:
 
 @app.post("/api/dataset/upload")
 async def upload_custom_csv(file: UploadFile = File(...)) -> dict[str, Any]:
+    state.ensure_initialized()
     raw_bytes = await file.read()
     res = load_csv_bytes(raw_bytes, source_name=file.filename or "uploaded.csv")
     if not res.success or res.df is None:

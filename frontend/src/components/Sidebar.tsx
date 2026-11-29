@@ -118,6 +118,7 @@ export function Sidebar({
               onChange={(e) => {
                 const f = e.target.files?.[0];
                 if (f) onUploadCsv(f);
+                e.target.value = "";
               }}
               className="w-full text-xs text-slate-600"
             />
