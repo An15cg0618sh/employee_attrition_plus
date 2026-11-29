@@ -128,4 +128,12 @@ export const api = {
     request<{ name: string; content: string }>(
       `/api/reports/doc/${encodeURIComponent(name)}`
     ),
+  getExecutiveDashboard: (department?: string, salary?: string) => {
+    const params = new URLSearchParams();
+    if (department && department !== "All") params.set("department", department);
+    if (salary && salary !== "All") params.set("salary", salary);
+    return request<import("../types/api").ExecutiveDashboardResponse>(
+      `/api/dashboard/executive?${params.toString()}`
+    );
+  },
 };

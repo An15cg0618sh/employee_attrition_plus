@@ -249,3 +249,25 @@ export interface ReportsSummaryResponse {
   markdown: string;
   docs: string[];
 }
+
+export interface ExecutiveDashboardResponse {
+  filters: {
+    departments: string[];
+    salaries: string[];
+  };
+  kpis: {
+    total_employees: number;
+    active_employees: number | null;
+    total_attrition: number | null;
+    attrition_rate: number | null;
+    avg_hours: number | null;
+    avg_satisfaction: number | null;
+  };
+  salary_lollipop: { label: string; count: number; headcount: number }[];
+  dept_pie: { name: string; value: number }[];
+  hours_hist: { bin: string; count: number }[];
+  hours_hist_col: string | null;
+  heatmap_rows: { department: string; low: number | null; medium: number | null; high: number | null }[];
+  tenure_bars: { label: string; value: number }[];
+  dept_donuts: { name: string; total: number; attrited: number; retained: number }[];
+}

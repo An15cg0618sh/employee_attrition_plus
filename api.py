@@ -753,3 +753,153 @@ def get_doc_content(doc_name: str) -> dict[str, str]:
         "name": safe_name,
         "content": doc_path.read_text(encoding="utf-8"),
     }
+
+
+@app.get("/api/dashboard/executive")
+def get_executive_dashboard(
+    department: str | None = Query(default=None),
+    salary: str | None = Query(default=None),
+) -> dict[str, Any]:
+    """Return aggregate, privacy-safe executive HR dashboard datasets for the Overview."""
+    from src.workforce_analytics import strip_identifier_columns
+
+    _, df, target_col, schema = state.active_df_and_schema()
+    if df is None or schema is None:
+        raise HTTPException(status_code=400, detail="No valid dataset loaded.")
+
+    clean_df, _ = strip_identifier_columns(df)
+    all_depts = (
+        sorted(clean_df["department"].dropna().astype(str).unique().tolist())
+        if "department" in clean_df.columns
+        else []
+    )
+    all_salaries = (
+        sorted(clean_df["salary"].dropna().astype(str).unique().tolist())
+        if "salary" in clean_df.columns
+        else []
+    )
+
+    filtered = clean_df.copy()
+    if department and department != "All" and "department" in filtered.columns:
+        filtered = filtered[filtered["department"].astype(str) == department]
+    if salary and salary != "All" and "salary" in filtered.columns:
+        filtered = filtered[filtered["salary"].astype(str) == salary]
+
+    ov = compute_workforce_overview(filtered, target_col=target_col)
+    avg_hours = (
+        round(float(pd.to_numeric(filtered["average_montly_hours"], errors="coerce").mean()), 1)
+        if "average_montly_hours" in filtered.columns and not filtered.empty
+        else None
+    )
+    avg_sat = (
+        round(float(pd.to_numeric(filtered["satisfaction_level"], errors="coerce").mean()), 2)
+        if "satisfaction_level" in filtered.columns and not filtered.empty
+        else None
+    )
+
+    # 1. Attrition by Salary (lollipop)
+    salary_lollipop: list[dict[str, Any]] = []
+    if "salary" in filtered.columns:
+        grp_sal = compute_group_summary(filtered, "salary", target_col=target_col)
+        for row in _df_to_records(grp_sal):
+            salary_lollipop.append(
+                {
+                    "label": row.get("salary", "Unknown"),
+                    "count": row.get("attrition_count") if "attrition_count" in row else row.get("headcount", 0),
+                    "headcount": row.get("headcount", 0),
+                }
+            )
+
+    # 2. Attrition by Department (pie: top 4 + Other)
+    dept_pie: list[dict[str, Any]] = []
+    if "department" in filtered.columns:
+        grp_dept = compute_group_summary(filtered, "department", target_col=target_col)
+        dept_rows = _df_to_records(grp_dept)
+        metric_key = "attrition_count" if (dept_rows and "attrition_count" in dept_rows[0]) else "headcount"
+        sorted_depts = sorted(
+            [r for r in dept_rows if r.get(metric_key) is not None],
+            key=lambda r: float(r.get(metric_key, 0)) if isinstance(r.get(metric_key), (int, float)) else 0.0,
+            reverse=True,
+        )
+        top_depts = sorted_depts[:4]
+        other_sum = sum(int(r.get(metric_key) or 0) for r in sorted_depts[4:])
+        for r in top_depts:
+            dept_pie.append({"name": str(r["department"]), "value": int(r.get(metric_key) or 0)})
+        if other_sum > 0:
+            dept_pie.append({"name": "Other", "value": other_sum})
+
+    # 3. Employees by Monthly Hours (histogram)
+    hours_hist: list[dict[str, Any]] = []
+    hist_col = "average_montly_hours" if "average_montly_hours" in filtered.columns else (
+        schema.numerical_columns[0] if schema.numerical_columns else None
+    )
+    if hist_col and not filtered.empty:
+        vals = pd.to_numeric(filtered[hist_col], errors="coerce").dropna()
+        if not vals.empty:
+            counts, edges = np.histogram(vals, bins=12)
+            for i in range(len(counts)):
+                hours_hist.append({"bin": f"{int(edges[i])}", "count": int(counts[i])})
+
+    # 4. Department x Salary Heatmap Matrix (respecting n >= 5 suppression)
+    heatmap_rows: list[dict[str, Any]] = []
+    if "department" in filtered.columns and "salary" in filtered.columns and target_col in filtered.columns:
+        work = filtered.dropna(subset=[target_col]).copy()
+        work["department"] = work["department"].fillna("Missing").astype(str)
+        work["salary"] = work["salary"].fillna("Missing").astype(str)
+        ct_all = pd.crosstab(work["department"], work["salary"])
+        ct_attr = pd.crosstab(work[work[target_col] == 1]["department"], work[work[target_col] == 1]["salary"])
+        for dept in sorted(ct_all.index.tolist())[:9]:
+            row_obj: dict[str, Any] = {"department": dept}
+            for sal in ("low", "medium", "high"):
+                n_cell = int(ct_all.loc[dept, sal]) if sal in ct_all.columns else 0
+                if n_cell < 5:
+                    row_obj[sal] = None
+                else:
+                    row_obj[sal] = int(ct_attr.loc[dept, sal]) if (dept in ct_attr.index and sal in ct_attr.columns) else 0
+            heatmap_rows.append(row_obj)
+
+    # 5. Attrition by Tenure (time_spend_company horizontal bars)
+    tenure_bars: list[dict[str, Any]] = []
+    if "time_spend_company" in filtered.columns:
+        grp_ten = compute_group_summary(filtered, "time_spend_company", target_col=target_col)
+        for r in _df_to_records(grp_ten):
+            val = r.get("attrition_count") if "attrition_count" in r else r.get("headcount")
+            if val is not None:
+                tenure_bars.append({"label": f"{r['time_spend_company']} yrs", "value": int(val)})
+        tenure_bars.sort(key=lambda x: x["value"], reverse=True)
+
+    # 6. Top 5 Departments: Retained vs Attrited Donut Rings
+    dept_donuts: list[dict[str, Any]] = []
+    if "department" in filtered.columns and target_col in filtered.columns:
+        top5 = compute_group_summary(filtered, "department", target_col=target_col).head(5)
+        for r in _df_to_records(top5):
+            hc = int(r.get("headcount", 0))
+            att = r.get("attrition_count")
+            if att is not None:
+                dept_donuts.append(
+                    {
+                        "name": str(r["department"]),
+                        "total": hc,
+                        "attrited": int(att),
+                        "retained": max(0, hc - int(att)),
+                    }
+                )
+
+    return {
+        "filters": {"departments": ["All", *all_depts], "salaries": ["All", *all_salaries]},
+        "kpis": {
+            "total_employees": ov.total_records,
+            "active_employees": ov.retained_count,
+            "total_attrition": ov.attrition_count,
+            "attrition_rate": ov.attrition_rate,
+            "avg_hours": avg_hours,
+            "avg_satisfaction": avg_sat,
+        },
+        "salary_lollipop": salary_lollipop,
+        "dept_pie": dept_pie,
+        "hours_hist": hours_hist,
+        "hours_hist_col": hist_col,
+        "heatmap_rows": heatmap_rows,
+        "tenure_bars": tenure_bars[:6],
+        "dept_donuts": dept_donuts,
+    }
