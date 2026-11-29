@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import html
+import io
 from pathlib import Path
 from typing import Any
 
@@ -62,6 +64,114 @@ PAGES = [
     "Model Monitoring",
     "Reports & Documentation",
 ]
+
+PALETTE_PRIMARY = "#1E4D6B"
+PALETTE_MUTED = "#64748B"
+PALETTE_AMBER = "#B45309"
+PALETTE_GREEN = "#2F6F4E"
+PALETTE_RED = "#991B1B"
+CHART_SEQUENCE = [PALETTE_PRIMARY, PALETTE_AMBER, "#475569", PALETTE_GREEN, "#0F766E"]
+
+
+def inject_custom_css() -> None:
+    """Apply restrained, product-grade typography, spacing, and surface styling."""
+    st.markdown(
+        """
+        <style>
+        .block-container {
+            padding-top: 2rem;
+            padding-bottom: 3rem;
+            max-width: 1180px;
+        }
+        h1, h2, h3 {
+            letter-spacing: -0.015em;
+            color: #0F172A;
+        }
+        h1 { font-size: 1.75rem; font-weight: 650; margin-bottom: 0.25rem; }
+        h2 { font-size: 1.25rem; font-weight: 600; margin-top: 1.5rem; margin-bottom: 0.5rem; }
+        h3 { font-size: 1.05rem; font-weight: 600; margin-top: 1.25rem; margin-bottom: 0.4rem; }
+        .page-subtitle {
+            color: #475569;
+            font-size: 0.95rem;
+            margin-top: 0;
+            margin-bottom: 1.25rem;
+            line-height: 1.5;
+        }
+        .rai-callout {
+            background-color: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-left: 3px solid #1E4D6B;
+            border-radius: 6px;
+            padding: 0.75rem 1rem;
+            margin-bottom: 1.25rem;
+            color: #334155;
+            font-size: 0.88rem;
+            line-height: 1.45;
+        }
+        .rai-callout strong {
+            color: #0F172A;
+        }
+        .status-badge {
+            display: inline-block;
+            padding: 0.2rem 0.6rem;
+            border-radius: 4px;
+            font-size: 0.8rem;
+            font-weight: 600;
+            letter-spacing: 0.01em;
+        }
+        .status-healthy { background: #ECFDF5; color: #166534; border: 1px solid #BBF7D0; }
+        .status-warning { background: #FFFBEB; color: #92400E; border: 1px solid #FDE68A; }
+        .status-critical { background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; }
+        .status-neutral { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; }
+        [data-testid="stMetric"] {
+            background-color: #FFFFFF;
+            border: 1px solid #E2E8F0;
+            border-radius: 6px;
+            padding: 0.75rem 0.9rem;
+        }
+        [data-testid="stMetricLabel"] {
+            font-size: 0.8rem;
+            color: #475569;
+        }
+        [data-testid="stMetricValue"] {
+            font-size: 1.45rem;
+            color: #0F172A;
+            font-weight: 600;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+
+def render_page_header(title: str, subtitle: str) -> None:
+    """Render a consistent page title and concise purpose subtitle."""
+    st.title(title)
+    st.markdown(f'<p class="page-subtitle">{html.escape(subtitle)}</p>', unsafe_allow_html=True)
+
+
+def render_responsible_notice(text: str = RESPONSIBLE_AI_NOTICE) -> None:
+    """Render a calm, integrated Responsible AI & privacy notice."""
+    st.markdown(
+        f'<div class="rai-callout"><strong>Responsible Use:</strong> {html.escape(text)}</div>',
+        unsafe_allow_html=True,
+    )
+
+
+def style_plotly_fig(fig: go.Figure, height: int = 360) -> go.Figure:
+    """Apply clean, restrained chart styling for readability."""
+    fig.update_layout(
+        height=height,
+        paper_bgcolor="#FFFFFF",
+        plot_bgcolor="#FFFFFF",
+        font={"color": "#0F172A", "size": 12},
+        title={"font": {"size": 14, "color": "#0F172A"}, "x": 0.01},
+        margin={"l": 20, "r": 20, "t": 46, "b": 20},
+        legend={"orientation": "h", "yanchor": "bottom", "y": 1.02, "xanchor": "right", "x": 1},
+    )
+    fig.update_xaxes(showgrid=False, linecolor="#CBD5E1", zeroline=False)
+    fig.update_yaxes(gridcolor="#F1F5F9", linecolor="#CBD5E1", zeroline=False)
+    return fig
 
 
 def init_session_state() -> None:
@@ -130,8 +240,8 @@ def get_active_model() -> TrainedModelBundle | None:
 def render_sidebar() -> str:
     """Render navigation, dataset source selector, and active model selector."""
     with st.sidebar:
-        st.title("Workforce Analytics")
-        st.caption("Attrition Prediction & SHAP XAI")
+        st.header("Workforce Analytics")
+        st.caption("Attrition Prediction & SHAP Explainability")
         page = st.radio("Navigation", PAGES, key="nav_page")
 
         st.divider()
@@ -222,57 +332,98 @@ def get_active_df_and_schema():
 
 
 def render_overview(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
-    st.header("Overview Dashboard")
-    st.info(RESPONSIBLE_AI_NOTICE)
+    render_page_header(
+        "Overview Dashboard",
+        "Dataset readiness, workflow eligibility, and active model performance at a glance.",
+    )
+    render_responsible_notice()
 
     if df is None or schema is None:
-        st.error("No valid dataset loaded. Please select or upload a valid CSV in the sidebar.")
+        st.error("No valid dataset loaded. Select or upload a valid CSV in the sidebar.")
         return
 
     models = get_available_models()
     active_model = get_active_model()
 
+    st.subheader("Dataset Snapshot")
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Dataset Rows", f"{schema.row_count:,}")
+    c1.metric("Raw Rows", f"{schema.row_count:,}")
     c2.metric("Columns", f"{schema.col_count}")
-    c3.metric("Loaded Models", f"{len(models)}")
-    if active_model:
-        c4.metric("Active Model F1", f"{active_model.metrics.f1:.4f}")
-    else:
-        c4.metric("Active Model F1", "N/A")
+    c3.metric("Exact Duplicates", f"{schema.duplicate_row_count:,}")
+    c4.metric("Loaded Models", f"{len(models)}")
+    st.caption(
+        f"Deduplicated population: {schema.row_count - schema.duplicate_row_count:,} rows. "
+        f"Target column: `{target_col}`." if target_col else
+        f"Deduplicated population: {schema.row_count - schema.duplicate_row_count:,} rows. Dataset is currently unlabeled."
+    )
 
     st.subheader("Workflow Readiness")
-    w1, w2, w3, w4 = st.columns(4)
-    w1.metric("Exploratory Analysis", "Ready" if schema.can_explore else "Blocked")
-    w2.metric("Saved Model Prediction", "Ready" if schema.can_predict else "Incompatible")
-    w3.metric("Custom Model Training", "Ready" if schema.can_train else "Needs Binary Label")
-    w4.metric("Drift Monitoring", "Ready" if schema.can_monitor else "Incompatible")
+    readiness_df = pd.DataFrame(
+        [
+            {
+                "Workflow": "Exploratory Analysis",
+                "Status": "Ready" if schema.can_explore else "Blocked",
+                "Scope": "Tabular summaries, correlations, and distributions",
+            },
+            {
+                "Workflow": "Saved Model Prediction",
+                "Status": "Ready" if schema.can_predict else "Incompatible",
+                "Scope": "Batch scoring & demonstration record prediction",
+            },
+            {
+                "Workflow": "Custom Model Training",
+                "Status": "Ready" if schema.can_train else "Needs Binary Label",
+                "Scope": "Session-isolated pipeline training on labeled data",
+            },
+            {
+                "Workflow": "Drift Monitoring",
+                "Status": "Ready" if schema.can_monitor else "Incompatible",
+                "Scope": "PSI, KS, categorical shift, and aggregate history",
+            },
+        ]
+    )
+    st.dataframe(readiness_df, width="stretch", hide_index=True)
 
     if schema.actionable_messages:
-        with st.expander("Schema & Compatibility Notes", expanded=True):
+        with st.expander("Schema & Compatibility Notes", expanded=not schema.can_predict):
             for msg in schema.actionable_messages:
                 st.write(f"- {msg}")
 
     if active_model:
-        st.subheader(f"Active Model Snapshot: {active_model.model_name} ({active_model.version_tag})")
+        st.subheader(f"Active Model: {active_model.model_name} ({active_model.version_tag})")
         m = active_model.metrics
-        mc1, mc2, mc3, mc4, mc5 = st.columns(5)
-        mc1.metric("Accuracy", f"{m.accuracy:.4f}")
-        mc2.metric("Precision", f"{m.precision:.4f}")
-        mc3.metric("Recall", f"{m.recall:.4f}")
-        mc4.metric("F1 Score", f"{m.f1:.4f}")
-        mc5.metric("ROC-AUC", f"{m.roc_auc:.4f}" if m.roc_auc is not None else "N/A")
+        perf_df = pd.DataFrame(
+            [
+                {
+                    "Accuracy": f"{m.accuracy:.4f}",
+                    "Precision": f"{m.precision:.4f}",
+                    "Recall": f"{m.recall:.4f}",
+                    "F1 Score": f"{m.f1:.4f}",
+                    "ROC-AUC": f"{m.roc_auc:.4f}" if m.roc_auc is not None else "N/A",
+                    "PR-AUC": f"{m.pr_auc:.4f}" if m.pr_auc is not None else "N/A",
+                    "Test Support": f"{m.support:,}",
+                }
+            ]
+        )
+        st.dataframe(perf_df, width="stretch", hide_index=True)
+        st.caption(
+            f"Evaluated on {active_model.test_size:,} held-out test rows "
+            f"(trained on {active_model.train_size:,} rows)."
+        )
 
 
 def render_dataset_explorer(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
-    st.header("Dataset Explorer")
+    render_page_header(
+        "Dataset Explorer",
+        "Inspect distributions, summary statistics, correlations, and class balance.",
+    )
     if df is None or schema is None:
         st.warning("Upload or load a valid CSV dataset to explore.")
         return
 
     summary = compute_dataset_summary(df, schema.numerical_columns, schema.categorical_columns)
     c1, c2, c3, c4 = st.columns(4)
-    c1.metric("Rows", f"{summary.row_count:,}")
+    c1.metric("Raw Rows", f"{summary.row_count:,}")
     c2.metric("Columns", f"{summary.col_count}")
     c3.metric("Duplicate Rows", f"{summary.duplicate_rows:,}")
     c4.metric("Missing Cells", f"{summary.total_missing_cells:,} ({summary.missing_pct}%)")
@@ -280,34 +431,56 @@ def render_dataset_explorer(df: pd.DataFrame | None, target_col: str | None, sch
     if target_col and target_col in df.columns:
         st.subheader(f"Target Distribution: {target_col}")
         t_df = compute_target_breakdown(df, target_col)
-        fig = px.bar(t_df, x=target_col, y="count", text="percentage", title=f"Class Balance ({target_col})")
-        st.plotly_chart(fig, width="stretch")
+        t_df[target_col] = t_df[target_col].astype(str)
+        fig = px.bar(
+            t_df,
+            x=target_col,
+            y="count",
+            text="percentage",
+            title=f"Class Balance ({target_col})",
+            color_discrete_sequence=[PALETTE_PRIMARY],
+        )
+        fig.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
+        st.plotly_chart(style_plotly_fig(fig, height=320), width="stretch")
 
-    st.subheader("Numerical Summary")
-    if not summary.numeric_summary.empty:
-        st.dataframe(summary.numeric_summary, width="stretch")
-    else:
-        st.info("No numerical columns detected.")
-
-    st.subheader("Categorical Summary")
-    if not summary.categorical_summary.empty:
-        st.dataframe(summary.categorical_summary, width="stretch")
-    else:
-        st.info("No categorical columns detected.")
+    col_num, col_cat = st.columns([3, 2])
+    with col_num:
+        st.subheader("Numerical Summary")
+        if not summary.numeric_summary.empty:
+            st.dataframe(summary.numeric_summary, width="stretch", hide_index=True)
+        else:
+            st.info("No numerical columns detected.")
+    with col_cat:
+        st.subheader("Categorical Summary")
+        if not summary.categorical_summary.empty:
+            st.dataframe(summary.categorical_summary, width="stretch", hide_index=True)
+        else:
+            st.info("No categorical columns detected.")
 
     corr = compute_correlation_matrix(df, schema.numerical_columns)
     if not corr.empty:
         st.subheader("Numerical Correlation Matrix")
-        fig_corr = px.imshow(corr, text_auto=".2f", aspect="auto", color_continuous_scale="RdBu_r", zmin=-1, zmax=1)
-        st.plotly_chart(fig_corr, width="stretch")
+        fig_corr = px.imshow(
+            corr,
+            text_auto=".2f",
+            aspect="auto",
+            color_continuous_scale="RdBu_r",
+            zmin=-1,
+            zmax=1,
+            title="Pearson Correlation Across Numerical Features",
+        )
+        st.plotly_chart(style_plotly_fig(fig_corr, height=440), width="stretch")
 
     st.subheader("Sample Preview (First 20 Rows, Identifiers Hidden)")
     safe_cols = [c for c in df.columns if c not in schema.identifier_columns_detected]
-    st.dataframe(df[safe_cols].head(20), width="stretch")
+    st.dataframe(df[safe_cols].head(20), width="stretch", hide_index=True)
 
 
 def render_data_quality(df: pd.DataFrame | None, schema) -> None:
-    st.header("Data Quality & Schema Validation")
+    render_page_header(
+        "Data Quality",
+        "Check column completeness, duplicate records, identifier flags, and model schema compatibility.",
+    )
     if df is None or schema is None:
         st.warning("No dataset loaded.")
         return
@@ -315,14 +488,14 @@ def render_data_quality(df: pd.DataFrame | None, schema) -> None:
     summary = compute_dataset_summary(df, schema.numerical_columns, schema.categorical_columns)
     c1, c2, c3 = st.columns(3)
     c1.metric("Duplicate Columns", len(schema.duplicate_columns))
-    c2.metric("Duplicate Rows", summary.duplicate_rows)
+    c2.metric("Duplicate Rows", f"{summary.duplicate_rows:,}")
     c3.metric("Identifier Columns Flagged", len(schema.identifier_columns_detected))
 
     st.subheader("Column-Level Completeness & Types")
-    st.dataframe(summary.missing_by_column, width="stretch")
+    st.dataframe(summary.missing_by_column, width="stretch", hide_index=True)
 
     if schema.actionable_messages:
-        st.subheader("Actionable Findings")
+        st.subheader("Schema & Quality Findings")
         for msg in schema.actionable_messages:
             st.warning(msg)
     else:
@@ -330,7 +503,10 @@ def render_data_quality(df: pd.DataFrame | None, schema) -> None:
 
 
 def render_model_training(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
-    st.header("Model Training & Hyperparameter Optimization")
+    render_page_header(
+        "Model Training",
+        "Train leakage-free classification pipelines and run bounded hyperparameter search on the training split.",
+    )
     if df is None or schema is None:
         st.warning("Load a valid labeled dataset first.")
         return
@@ -342,6 +518,7 @@ def render_model_training(df: pd.DataFrame | None, target_col: str | None, schem
         )
         return
 
+    st.subheader("1. Feature & Split Configuration")
     available_features = [c for c in schema.numerical_columns + schema.categorical_columns if c != target_col]
     selected_features = st.multiselect(
         "Select Feature Columns",
@@ -365,6 +542,7 @@ def render_model_training(df: pd.DataFrame | None, target_col: str | None, schem
         and target_col == ORIGINAL_TARGET_COL
     )
 
+    st.subheader("2. Train Baseline Model")
     if st.button("Train Baseline Model", type="primary"):
         if not selected_features:
             st.error("Select at least one feature column.")
@@ -391,14 +569,15 @@ def render_model_training(df: pd.DataFrame | None, target_col: str | None, schem
                         st.session_state["custom_bundles"][bundle.model_id] = bundle
                         st.session_state["selected_model_key"] = f"custom:{bundle.model_id}"
                     st.success(
-                        f"Trained {bundle.model_name} (Test F1: {bundle.metrics.f1:.4f}). "
-                        "Protected disk artifacts were NOT overwritten."
+                        f"Trained {bundle.model_name} (Held-out Test F1: {bundle.metrics.f1:.4f}). "
+                        "Protected disk artifacts were not modified."
                     )
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"Training failed: {exc}")
 
     st.divider()
-    st.subheader("Bounded Hyperparameter Optimization")
+    st.subheader("3. Bounded Hyperparameter Optimization")
+    st.caption("RandomizedSearchCV runs strictly on X_train; X_test remains untouched until final evaluation.")
     n_iter = st.slider("Optimization Search Iterations", 3, 15, 6, 1)
     if st.button("Run Optimization on Training Split"):
         split_data = st.session_state.get("last_train_split")
@@ -432,14 +611,14 @@ def render_model_training(df: pd.DataFrame | None, target_col: str | None, schem
                     else:
                         st.session_state["custom_bundles"][opt_b.model_id] = opt_b
                         st.session_state["selected_model_key"] = f"custom:{opt_b.model_id}"
-                    st.success(f"Optimization complete! Test F1: {opt_b.metrics.f1:.4f}")
+                    st.success(f"Optimization complete. Held-out Test F1: {opt_b.metrics.f1:.4f}")
                     st.json(summary)
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"Optimization failed: {exc}")
 
     if is_original:
         st.divider()
-        st.subheader("Protected Artifact Persistence (Explicit Confirmation Required)")
+        st.subheader("4. Protected Artifact Persistence")
         confirm_overwrite = st.checkbox(
             "I confirm I want to overwrite the protected baseline/optimized model artifact on disk.",
             value=False,
@@ -458,7 +637,10 @@ def render_model_training(df: pd.DataFrame | None, target_col: str | None, schem
 
 
 def render_model_evaluation(df: pd.DataFrame | None, target_col: str | None) -> None:
-    st.header("Model Evaluation")
+    render_page_header(
+        "Model Evaluation",
+        "Inspect held-out classification metrics, confusion matrix, and optional dataset re-evaluation.",
+    )
     bundle = get_active_model()
     if bundle is None:
         st.warning("No active model available. Train or load a model first.")
@@ -466,24 +648,50 @@ def render_model_evaluation(df: pd.DataFrame | None, target_col: str | None) -> 
 
     m = bundle.metrics
     st.subheader(f"Held-out Test Metrics: {bundle.model_name} ({bundle.version_tag})")
-    c1, c2, c3, c4, c5, c6 = st.columns(6)
-    c1.metric("Accuracy", f"{m.accuracy:.4f}")
-    c2.metric("Precision", f"{m.precision:.4f}")
-    c3.metric("Recall", f"{m.recall:.4f}")
-    c4.metric("F1", f"{m.f1:.4f}")
-    c5.metric("ROC-AUC", f"{m.roc_auc:.4f}" if m.roc_auc is not None else "N/A")
-    c6.metric("PR-AUC", f"{m.pr_auc:.4f}" if m.pr_auc is not None else "N/A")
-
-    cm_df = pd.DataFrame(
-        m.confusion_matrix,
-        index=["Actual 0 (Retained)", "Actual 1 (Attrited)"],
-        columns=["Pred 0", "Pred 1"],
+    metrics_table = pd.DataFrame(
+        [
+            {"Metric": "Accuracy", "Value": f"{m.accuracy:.4f}", "Notes": "Overall correct predictions"},
+            {"Metric": "Precision", "Value": f"{m.precision:.4f}", "Notes": "Positive predictive value"},
+            {"Metric": "Recall", "Value": f"{m.recall:.4f}", "Notes": "True positive rate (sensitivity)"},
+            {"Metric": "F1 Score", "Value": f"{m.f1:.4f}", "Notes": "Harmonic mean of precision and recall"},
+            {
+                "Metric": "ROC-AUC",
+                "Value": f"{m.roc_auc:.4f}" if m.roc_auc is not None else "N/A",
+                "Notes": "Ranking discrimination across thresholds",
+            },
+            {
+                "Metric": "PR-AUC",
+                "Value": f"{m.pr_auc:.4f}" if m.pr_auc is not None else "N/A",
+                "Notes": "Precision-recall area (informative under imbalance)",
+            },
+        ]
     )
-    fig_cm = px.imshow(cm_df, text_auto=True, color_continuous_scale="Blues", title="Confusion Matrix")
-    st.plotly_chart(fig_cm, width="stretch")
+
+    col_tbl, col_cm = st.columns([1, 1])
+    with col_tbl:
+        st.dataframe(metrics_table, width="stretch", hide_index=True)
+        st.caption(
+            f"Test support: {m.support:,} rows | Observed positive rate: {m.positive_rate_true * 100:.2f}% | "
+            f"Predicted positive rate: {m.positive_rate_pred * 100:.2f}%."
+        )
+    with col_cm:
+        cm_df = pd.DataFrame(
+            m.confusion_matrix,
+            index=["Actual 0 (Retained)", "Actual 1 (Attrited)"],
+            columns=["Pred 0", "Pred 1"],
+        )
+        fig_cm = px.imshow(
+            cm_df,
+            text_auto=True,
+            color_continuous_scale=[[0, "#F8FAFC"], [1, PALETTE_PRIMARY]],
+            title="Confusion Matrix (Held-out Test Split)",
+        )
+        fig_cm.update_layout(coloraxis_showscale=False)
+        st.plotly_chart(style_plotly_fig(fig_cm, height=320), width="stretch")
 
     if df is not None and target_col and target_col in df.columns:
         if all(c in df.columns for c in bundle.feature_cols):
+            st.divider()
             if st.button("Evaluate Active Model on Currently Loaded Dataset"):
                 from src.data_preprocessing import prepare_features_and_target
 
@@ -496,14 +704,17 @@ def render_model_evaluation(df: pd.DataFrame | None, target_col: str | None) -> 
 
 
 def render_model_comparison() -> None:
-    st.header("Model Comparison")
+    render_page_header(
+        "Model Comparison",
+        "Compare baseline, optimized, and custom session models on consistent held-out metrics.",
+    )
     models = list(get_available_models().values())
     if not models:
         st.info("No models loaded for comparison.")
         return
 
     comp_df = compare_models(models)
-    st.dataframe(comp_df, width="stretch")
+    st.dataframe(comp_df, width="stretch", hide_index=True)
 
     melted = comp_df.melt(
         id_vars=["model_name", "version_tag"],
@@ -517,14 +728,22 @@ def render_model_comparison() -> None:
         y="score",
         color="model_name",
         barmode="group",
-        title="Model Performance Comparison",
+        title="Model Performance Comparison (Held-out Test Split)",
+        color_discrete_sequence=CHART_SEQUENCE,
     )
-    st.plotly_chart(fig, width="stretch")
+    fig.update_yaxes(range=[0, 1.05])
+    st.plotly_chart(style_plotly_fig(fig, height=380), width="stretch")
 
 
 def render_prediction_explorer(df: pd.DataFrame | None, schema) -> None:
-    st.header("Prediction Explorer")
-    st.info(RESPONSIBLE_AI_NOTICE)
+    render_page_header(
+        "Prediction Explorer",
+        "Score compatible batches in aggregate or inspect single demonstration records.",
+    )
+    render_responsible_notice(
+        "Predictions are statistical estimates from historical patterns, not facts about an individual. "
+        "Do not use scores for automated employment decisions or employee ranking."
+    )
 
     bundle = get_active_model()
     if bundle is None:
@@ -557,14 +776,15 @@ def render_prediction_explorer(df: pd.DataFrame | None, schema) -> None:
                             summary.probability_bins,
                             x="probability_range",
                             y="count",
-                            title="Aggregate Score Distribution",
+                            title="Aggregate Probability Score Distribution",
+                            color_discrete_sequence=[PALETTE_PRIMARY],
                         )
-                        st.plotly_chart(fig, width="stretch")
+                        st.plotly_chart(style_plotly_fig(fig, height=320), width="stretch")
                 except Exception as exc:  # noqa: BLE001
                     st.error(f"Batch prediction failed: {exc}")
 
     with tab_single:
-        st.caption("Simulate a single demonstration record to inspect model behavior.")
+        st.caption("Adjust feature values for a demonstration record to observe how model output responds.")
         if df is not None and all(c in df.columns for c in bundle.feature_cols):
             row_idx = st.number_input(
                 "Sample Row Index (from loaded dataset)", min_value=0, max_value=max(0, len(df) - 1), value=0
@@ -605,7 +825,10 @@ def render_prediction_explorer(df: pd.DataFrame | None, schema) -> None:
 
 
 def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
-    st.header("Explainable AI (SHAP & Fallbacks)")
+    render_page_header(
+        "Explainable AI",
+        "Inspect global feature attributions and local record contributions using SHAP with deterministic fallbacks.",
+    )
     bundle = get_active_model()
     if bundle is None:
         st.warning("No active model loaded.")
@@ -615,8 +838,9 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
         return
 
     cache_key = f"{bundle.model_fingerprint}:{st.session_state.get('active_dataset_fp')}"
-    max_samples = st.slider("Explanation Sample Size", 50, 300, 150, 50)
 
+    st.subheader("Global Feature Importance")
+    max_samples = st.slider("Explanation Sample Size", 50, 300, 150, 50)
     if st.button("Compute Global Explanation", type="primary"):
         with st.spinner("Computing global feature attributions..."):
             y_series = None
@@ -627,19 +851,21 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
 
     global_res = st.session_state["global_explanations"].get(cache_key)
     if global_res is not None:
-        st.info(global_res.disclaimer)
+        render_responsible_notice(global_res.disclaimer)
         st.caption(f"Method used: **{global_res.method_used}**")
         if global_res.fallback_reason:
             st.warning(global_res.fallback_reason)
+        ordered = global_res.importance_df.sort_values("importance", ascending=True)
         fig = px.bar(
-            global_res.importance_df.sort_values("importance", ascending=True),
+            ordered,
             x="importance",
             y="feature",
             orientation="h",
-            title=f"Global Feature Importance ({global_res.method_used})",
+            title=f"Global Feature Attribution ({global_res.method_used})",
+            color_discrete_sequence=[PALETTE_PRIMARY],
         )
-        st.plotly_chart(fig, width="stretch")
-        st.dataframe(global_res.importance_df, width="stretch")
+        st.plotly_chart(style_plotly_fig(fig, height=360), width="stretch")
+        st.dataframe(global_res.importance_df, width="stretch", hide_index=True)
 
     st.divider()
     st.subheader("Local Explanation (Selected Demonstration Record)")
@@ -652,24 +878,38 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
     local_state = st.session_state.get("local_explanation")
     if local_state is not None and local_state[0] == cache_key:
         _, idx_shown, l_res = local_state
-        st.caption(f"Row #{idx_shown} — Method: **{l_res.method_used}** | Predicted Probability: **{l_res.predicted_probability}**")
+        st.caption(
+            f"Row #{idx_shown} — Method: **{l_res.method_used}** | "
+            f"Predicted Probability: **{l_res.predicted_probability}**"
+        )
         if l_res.fallback_reason:
             st.warning(l_res.fallback_reason)
+        colors = [
+            PALETTE_AMBER if float(v) > 0 else PALETTE_PRIMARY
+            for v in l_res.contributions_df["contribution"]
+        ]
         fig_l = go.Figure(
             go.Bar(
                 x=l_res.contributions_df["contribution"],
                 y=l_res.contributions_df["feature"],
                 orientation="h",
+                marker_color=colors,
             )
         )
-        fig_l.update_layout(title="Local Feature Contributions", yaxis={"autorange": "reversed"})
-        st.plotly_chart(fig_l, width="stretch")
-        st.dataframe(l_res.contributions_df, width="stretch")
+        fig_l.update_layout(
+            title="Local Feature Contributions (Amber = pushes toward attrition, Blue = toward retention)",
+            yaxis={"autorange": "reversed"},
+        )
+        st.plotly_chart(style_plotly_fig(fig_l, height=360), width="stretch")
+        st.dataframe(l_res.contributions_df, width="stretch", hide_index=True)
 
 
 def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
-    st.header("Responsible Workforce Analytics (Aggregate Only)")
-    st.info(RESPONSIBLE_AI_NOTICE)
+    render_page_header(
+        "Workforce Analytics",
+        "Explore aggregate workforce trends with automatic identifier stripping and small-group privacy suppression.",
+    )
+    render_responsible_notice()
 
     if df is None or schema is None:
         st.warning("Load a dataset to view aggregate workforce analytics.")
@@ -698,30 +938,53 @@ def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, 
     )
 
     if schema.categorical_columns:
+        st.subheader("Group Comparison")
         cat_col = st.selectbox("Group By Categorical Feature", schema.categorical_columns)
         grp_df = compute_group_summary(df, cat_col, target_col=target_col, numeric_cols=schema.numerical_columns)
-        st.dataframe(grp_df, width="stretch")
+        st.dataframe(grp_df, width="stretch", hide_index=True)
         y_metric = "attrition_rate_pct" if "attrition_rate_pct" in grp_df.columns else "headcount"
-        fig = px.bar(grp_df, x=cat_col, y=y_metric, title=f"Aggregate {y_metric} by {cat_col}")
-        st.plotly_chart(fig, width="stretch")
+        plot_df = grp_df.dropna(subset=[y_metric])
+        fig = px.bar(
+            plot_df,
+            x=cat_col,
+            y=y_metric,
+            title=f"Aggregate {y_metric.replace('_', ' ').title()} by {cat_col}",
+            color_discrete_sequence=[PALETTE_PRIMARY],
+        )
+        st.plotly_chart(style_plotly_fig(fig, height=340), width="stretch")
 
     if schema.numerical_columns:
+        st.subheader("Numerical Distribution")
         num_col = st.selectbox("Inspect Numerical Distribution", schema.numerical_columns)
         num_comp = compute_numerical_comparison(df, num_col, target_col=target_col)
         if not num_comp.empty:
-            st.dataframe(num_comp, width="stretch")
+            st.dataframe(num_comp, width="stretch", hide_index=True)
         fig_hist = px.histogram(
             df,
             x=num_col,
             color=target_col if (target_col and target_col in df.columns) else None,
             barmode="overlay",
             title=f"Distribution of {num_col}",
+            color_discrete_sequence=[PALETTE_PRIMARY, PALETTE_AMBER],
         )
-        st.plotly_chart(fig_hist, width="stretch")
+        st.plotly_chart(style_plotly_fig(fig_hist, height=340), width="stretch")
+
+
+def _status_badge_html(status: str) -> str:
+    cls_map = {
+        "Healthy": "status-healthy",
+        "Warning": "status-warning",
+        "Critical": "status-critical",
+    }
+    cls = cls_map.get(status, "status-neutral")
+    return f'<span class="status-badge {cls}">{html.escape(status)}</span>'
 
 
 def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> None:
-    st.header("Model Monitoring & Data Drift")
+    render_page_header(
+        "Model Monitoring",
+        "Detect data drift, schema shifts, quality regressions, and delayed performance changes on incoming batches.",
+    )
     ref_profile = load_reference_profile()
     bundle = get_active_model()
 
@@ -739,7 +1002,10 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
         st.warning("No reference profile found. Initialize one from the original dataset.")
         return
 
-    st.caption(f"Reference Fingerprint: `{ref_profile['reference_fingerprint'][:16]}` | Rows: {ref_profile['row_count']:,}")
+    st.caption(
+        f"Reference Fingerprint: `{ref_profile['reference_fingerprint'][:16]}` | "
+        f"Reference Rows: {ref_profile['row_count']:,}"
+    )
 
     batch_file = st.file_uploader("Upload Incoming Batch CSV for Drift Monitoring", type=["csv"], key="mon_upload")
     if st.button("Run Monitoring Check", type="primary"):
@@ -763,7 +1029,8 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
 
     report = st.session_state.get("last_monitoring_report")
     if report is not None:
-        st.info(report.disclaimer)
+        render_responsible_notice(report.disclaimer)
+        st.markdown(f"**Batch Status:** {_status_badge_html(report.status)}", unsafe_allow_html=True)
         m1, m2, m3, m4 = st.columns(4)
         m1.metric("Status", report.status)
         m2.metric("Batch Rows", f"{report.row_count:,}")
@@ -773,7 +1040,7 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
             st.write(f"- {r}")
         if report.numerical_drift:
             st.subheader("Numerical Drift (PSI & KS Test)")
-            st.dataframe(pd.DataFrame(report.numerical_drift), width="stretch")
+            st.dataframe(pd.DataFrame(report.numerical_drift), width="stretch", hide_index=True)
         if report.categorical_drift:
             st.subheader("Categorical Drift")
             cat_df = pd.DataFrame(report.categorical_drift).copy()
@@ -782,7 +1049,7 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
                     cat_df[list_col] = cat_df[list_col].apply(
                         lambda v: ", ".join(map(str, v)) if isinstance(v, list) and v else "None"
                     )
-            st.dataframe(cat_df, width="stretch")
+            st.dataframe(cat_df, width="stretch", hide_index=True)
         if report.delayed_performance:
             st.subheader("Delayed Ground-Truth Performance")
             st.json(report.delayed_performance)
@@ -793,8 +1060,6 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
     if hist_warn:
         st.warning(hist_warn)
     if history:
-        import io
-
         csv_data = export_monitoring_summary_csv(history)
         st.download_button(
             "Download Aggregate Monitoring CSV",
@@ -802,13 +1067,16 @@ def render_model_monitoring(df: pd.DataFrame | None, target_col: str | None) -> 
             file_name="monitoring_summary.csv",
             mime="text/csv",
         )
-        st.dataframe(pd.read_csv(io.StringIO(csv_data)), width="stretch")
+        st.dataframe(pd.read_csv(io.StringIO(csv_data)), width="stretch", hide_index=True)
     else:
         st.info("No monitoring runs recorded yet.")
 
 
 def render_reports_and_docs() -> None:
-    st.header("Reports & Documentation")
+    render_page_header(
+        "Reports & Documentation",
+        "Export aggregate model summaries and browse system, data, and responsible-AI documentation.",
+    )
     models = list(get_available_models().values())
     md_report = generate_model_summary_markdown(models)
     st.download_button(
@@ -835,6 +1103,7 @@ def main() -> None:
         layout="wide",
         initial_sidebar_state="expanded",
     )
+    inject_custom_css()
     init_session_state()
     page = render_sidebar()
     _, df, target_col, schema = get_active_df_and_schema()
