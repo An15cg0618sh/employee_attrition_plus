@@ -1,6 +1,6 @@
 # Employee Attrition Prediction & Responsible Workforce Analytics with SHAP Explainable AI
 
-An educational, modular, and responsible machine learning application built with **FastAPI**, **HTML/CSS/JS**, **Scikit-learn**, and **SHAP**.
+An educational, modular, and responsible machine learning application built with **FastAPI**, **React + TypeScript + Vite + Tailwind CSS + Recharts**, **Scikit-learn**, and **SHAP**.
 
 > **Responsible AI Notice:** This application is for educational and aggregate decision-support purposes only. Model predictions and SHAP explanations describe statistical associations learned from historical data and do **not** establish causation. Do not use this tool for automated employment decisions, employee ranking, or punitive actions.
 
@@ -20,10 +20,14 @@ An educational, modular, and responsible machine learning application built with
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
+cd frontend
+npm install
+npm run build
+cd ..
 python -m uvicorn api:app --host 127.0.0.1 --port 8000
 ```
 
-Then open `http://127.0.0.1:8000` in your browser.
+Then open `http://127.0.0.1:8000` in your browser (or run `npm run dev` in `frontend/` for hot-reload dev mode at `http://127.0.0.1:5173`).
 
 ## Running Tests & Quality Checks
 

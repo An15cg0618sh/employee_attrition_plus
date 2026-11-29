@@ -1,62 +1,13 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Employee Attrition &amp; Responsible Workforce Analytics</title>
-  <link rel="icon" href="data:," />
-  <link rel="stylesheet" href="/static/styles.css" />
-</head>
-<body>
-  <div class="app-shell">
-    <aside class="sidebar" aria-label="Primary Navigation and Controls">
-      <div class="brand">
-        <h2 class="brand-title">Workforce Analytics</h2>
-        <p class="brand-subtitle">Attrition Prediction &amp; SHAP XAI</p>
-      </div>
-
-      <nav class="nav-list" id="nav-list" aria-label="Pages"></nav>
-
-      <hr class="sidebar-divider" />
-
-      <section class="sidebar-section">
-        <h3 class="sidebar-heading">Active Dataset</h3>
-        <div class="segmented-control" role="group" aria-label="Dataset Source">
-          <button type="button" class="seg-btn active" id="btn-src-original">Original</button>
-          <button type="button" class="seg-btn" id="btn-src-custom">Custom CSV</button>
-        </div>
-
-        <div id="original-controls" class="control-group">
-          <button type="button" class="btn btn-secondary btn-full" id="btn-reload-original">
-            Reload Original Dataset
-          </button>
-        </div>
-
-        <div id="custom-controls" class="control-group hidden">
-          <label for="csv-file-input" class="file-label">Upload CSV File</label>
-          <input type="file" id="csv-file-input" accept=".csv" class="file-input" />
-        </div>
-
-        <p class="meta-caption" id="dataset-meta">Loading dataset...</p>
-
-        <label for="target-select" class="field-label">Target Column</label>
-        <select id="target-select" class="select-input"></select>
-      </section>
-
-      <hr class="sidebar-divider" />
-
-      <section class="sidebar-section">
-        <h3 class="sidebar-heading">Active Model</h3>
-        <label for="model-select" class="field-label">Select Model</label>
-        <select id="model-select" class="select-input"></select>
-      </section>
-    </aside>
-
-    <main class="main-canvas" id="main-content" tabindex="-1">
-      <div class="loading-state">Loading application...</div>
-    </main>
-  </div>
-
-  <script src="/static/app.js"></script>
-</body>
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <link rel="icon" href="data:," />
+    <title>Employee Attrition &amp; Responsible Workforce Analytics</title>
+  </head>
+  <body class="bg-canvas text-slate-900 antialiased">
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>

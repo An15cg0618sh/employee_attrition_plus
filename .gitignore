@@ -28,3 +28,6 @@ artifacts/monitoring/*.corrupt.*
 
 # Local agent skills metadata (preserved on disk, excluded from git tracking)
 .agents/
+
+# Frontend build dependencies
+frontend/node_modules/

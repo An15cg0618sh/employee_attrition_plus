@@ -9,6 +9,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 from fastapi import FastAPI, File, HTTPException, Query, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, PlainTextResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
@@ -52,6 +53,7 @@ from src.workforce_analytics import (
 )
 
 FRONTEND_DIR = Path(__file__).resolve().parent / "frontend"
+FRONTEND_DIST_DIR = FRONTEND_DIR / "dist"
 
 
 def _json_safe(val: Any) -> Any:
@@ -157,9 +159,16 @@ app = FastAPI(
     title="Employee Attrition & Responsible Workforce Analytics API",
     version="2.0.0",
 )
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-if FRONTEND_DIR.exists():
-    app.mount("/static", StaticFiles(directory=str(FRONTEND_DIR)), name="static")
+if (FRONTEND_DIST_DIR / "assets").exists():
+    app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST_DIR / "assets")), name="assets")
 
 
 class TargetUpdateRequest(BaseModel):
@@ -202,10 +211,13 @@ class LocalExplainRequest(BaseModel):
 
 @app.get("/", include_in_schema=False)
 def serve_index() -> FileResponse:
-    index_path = FRONTEND_DIR / "index.html"
-    if not index_path.exists():
-        raise HTTPException(status_code=404, detail="Frontend index.html not found.")
-    return FileResponse(index_path)
+    dist_index = FRONTEND_DIST_DIR / "index.html"
+    if dist_index.exists():
+        return FileResponse(dist_index)
+    raise HTTPException(
+        status_code=404,
+        detail="React build not found. Run 'cd frontend && npm run build' or use Vite dev server.",
+    )
 
 
 @app.get("/api/health")
