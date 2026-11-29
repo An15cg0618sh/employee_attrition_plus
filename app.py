@@ -65,78 +65,96 @@ PAGES = [
     "Reports & Documentation",
 ]
 
-PALETTE_PRIMARY = "#1E4D6B"
+PALETTE_BLUE = "#2563EB"
+PALETTE_ROSE = "#E879A9"
+PALETTE_INDIGO = "#6366F1"
+PALETTE_SKY = "#0EA5E9"
 PALETTE_MUTED = "#64748B"
-PALETTE_AMBER = "#B45309"
-PALETTE_GREEN = "#2F6F4E"
-PALETTE_RED = "#991B1B"
-CHART_SEQUENCE = [PALETTE_PRIMARY, PALETTE_AMBER, "#475569", PALETTE_GREEN, "#0F766E"]
+CHART_SEQUENCE = [PALETTE_BLUE, PALETTE_ROSE, PALETTE_INDIGO, PALETTE_SKY]
 
 
 def inject_custom_css() -> None:
-    """Apply restrained, product-grade typography, spacing, and surface styling."""
+    """Apply crisp light-theme HR Analytics BI canvas, card elevation, and typography."""
     st.markdown(
         """
         <style>
+        .stApp {
+            background-color: #F3F7FB;
+        }
+        [data-testid="stSidebar"] {
+            background-color: #FFFFFF;
+            border-right: 1px solid #DCE6F2;
+        }
         .block-container {
-            padding-top: 2rem;
+            padding-top: 1.75rem;
             padding-bottom: 3rem;
-            max-width: 1180px;
+            max-width: 1220px;
         }
         h1, h2, h3 {
             letter-spacing: -0.015em;
             color: #0F172A;
         }
-        h1 { font-size: 1.75rem; font-weight: 650; margin-bottom: 0.25rem; }
-        h2 { font-size: 1.25rem; font-weight: 600; margin-top: 1.5rem; margin-bottom: 0.5rem; }
-        h3 { font-size: 1.05rem; font-weight: 600; margin-top: 1.25rem; margin-bottom: 0.4rem; }
+        h1 { font-size: 1.75rem; font-weight: 700; margin-bottom: 0.25rem; }
+        h2 { font-size: 1.2rem; font-weight: 650; margin-top: 1.25rem; margin-bottom: 0.5rem; }
+        h3 { font-size: 1.02rem; font-weight: 600; margin-top: 1rem; margin-bottom: 0.4rem; }
         .page-subtitle {
             color: #475569;
-            font-size: 0.95rem;
+            font-size: 0.94rem;
             margin-top: 0;
-            margin-bottom: 1.25rem;
+            margin-bottom: 1.15rem;
             line-height: 1.5;
         }
         .rai-callout {
             background-color: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-left: 3px solid #1E4D6B;
-            border-radius: 6px;
-            padding: 0.75rem 1rem;
+            border: 1px solid #DCE6F2;
+            border-left: 4px solid #2563EB;
+            border-radius: 10px;
+            padding: 0.8rem 1.05rem;
             margin-bottom: 1.25rem;
             color: #334155;
             font-size: 0.88rem;
             line-height: 1.45;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }
         .rai-callout strong {
             color: #0F172A;
         }
         .status-badge {
             display: inline-block;
-            padding: 0.2rem 0.6rem;
-            border-radius: 4px;
+            padding: 0.22rem 0.65rem;
+            border-radius: 6px;
             font-size: 0.8rem;
             font-weight: 600;
-            letter-spacing: 0.01em;
+            letter-spacing: 0.02em;
         }
         .status-healthy { background: #ECFDF5; color: #166534; border: 1px solid #BBF7D0; }
         .status-warning { background: #FFFBEB; color: #92400E; border: 1px solid #FDE68A; }
         .status-critical { background: #FEF2F2; color: #991B1B; border: 1px solid #FECACA; }
-        .status-neutral { background: #F1F5F9; color: #334155; border: 1px solid #CBD5E1; }
+        .status-neutral { background: #EEF3F8; color: #334155; border: 1px solid #CBD5E1; }
         [data-testid="stMetric"] {
             background-color: #FFFFFF;
-            border: 1px solid #E2E8F0;
-            border-radius: 6px;
-            padding: 0.75rem 0.9rem;
+            border: 1px solid #DCE6F2;
+            border-radius: 10px;
+            padding: 0.85rem 1rem;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.05);
         }
         [data-testid="stMetricLabel"] {
-            font-size: 0.8rem;
-            color: #475569;
+            font-size: 0.74rem;
+            font-weight: 600;
+            text-transform: uppercase;
+            letter-spacing: 0.04em;
+            color: #64748B;
         }
         [data-testid="stMetricValue"] {
-            font-size: 1.45rem;
+            font-size: 1.65rem;
             color: #0F172A;
-            font-weight: 600;
+            font-weight: 700;
+        }
+        [data-testid="stVerticalBlockBorderWrapper"] {
+            background-color: #FFFFFF;
+            border: 1px solid #DCE6F2 !important;
+            border-radius: 10px !important;
+            box-shadow: 0 1px 3px rgba(15, 23, 42, 0.04);
         }
         </style>
         """,
@@ -358,31 +376,32 @@ def render_overview(df: pd.DataFrame | None, target_col: str | None, schema) -> 
     )
 
     st.subheader("Workflow Readiness")
-    readiness_df = pd.DataFrame(
-        [
-            {
-                "Workflow": "Exploratory Analysis",
-                "Status": "Ready" if schema.can_explore else "Blocked",
-                "Scope": "Tabular summaries, correlations, and distributions",
-            },
-            {
-                "Workflow": "Saved Model Prediction",
-                "Status": "Ready" if schema.can_predict else "Incompatible",
-                "Scope": "Batch scoring & demonstration record prediction",
-            },
-            {
-                "Workflow": "Custom Model Training",
-                "Status": "Ready" if schema.can_train else "Needs Binary Label",
-                "Scope": "Session-isolated pipeline training on labeled data",
-            },
-            {
-                "Workflow": "Drift Monitoring",
-                "Status": "Ready" if schema.can_monitor else "Incompatible",
-                "Scope": "PSI, KS, categorical shift, and aggregate history",
-            },
-        ]
-    )
-    st.dataframe(readiness_df, width="stretch", hide_index=True)
+    with st.container(border=True):
+        readiness_df = pd.DataFrame(
+            [
+                {
+                    "Workflow": "Exploratory Analysis",
+                    "Status": "Ready" if schema.can_explore else "Blocked",
+                    "Scope": "Tabular summaries, correlations, and distributions",
+                },
+                {
+                    "Workflow": "Saved Model Prediction",
+                    "Status": "Ready" if schema.can_predict else "Incompatible",
+                    "Scope": "Batch scoring & demonstration record prediction",
+                },
+                {
+                    "Workflow": "Custom Model Training",
+                    "Status": "Ready" if schema.can_train else "Needs Binary Label",
+                    "Scope": "Session-isolated pipeline training on labeled data",
+                },
+                {
+                    "Workflow": "Drift Monitoring",
+                    "Status": "Ready" if schema.can_monitor else "Incompatible",
+                    "Scope": "PSI, KS, categorical shift, and aggregate history",
+                },
+            ]
+        )
+        st.dataframe(readiness_df, width="stretch", hide_index=True)
 
     if schema.actionable_messages:
         with st.expander("Schema & Compatibility Notes", expanded=not schema.can_predict):
@@ -391,25 +410,26 @@ def render_overview(df: pd.DataFrame | None, target_col: str | None, schema) -> 
 
     if active_model:
         st.subheader(f"Active Model: {active_model.model_name} ({active_model.version_tag})")
-        m = active_model.metrics
-        perf_df = pd.DataFrame(
-            [
-                {
-                    "Accuracy": f"{m.accuracy:.4f}",
-                    "Precision": f"{m.precision:.4f}",
-                    "Recall": f"{m.recall:.4f}",
-                    "F1 Score": f"{m.f1:.4f}",
-                    "ROC-AUC": f"{m.roc_auc:.4f}" if m.roc_auc is not None else "N/A",
-                    "PR-AUC": f"{m.pr_auc:.4f}" if m.pr_auc is not None else "N/A",
-                    "Test Support": f"{m.support:,}",
-                }
-            ]
-        )
-        st.dataframe(perf_df, width="stretch", hide_index=True)
-        st.caption(
-            f"Evaluated on {active_model.test_size:,} held-out test rows "
-            f"(trained on {active_model.train_size:,} rows)."
-        )
+        with st.container(border=True):
+            m = active_model.metrics
+            perf_df = pd.DataFrame(
+                [
+                    {
+                        "Accuracy": f"{m.accuracy:.4f}",
+                        "Precision": f"{m.precision:.4f}",
+                        "Recall": f"{m.recall:.4f}",
+                        "F1 Score": f"{m.f1:.4f}",
+                        "ROC-AUC": f"{m.roc_auc:.4f}" if m.roc_auc is not None else "N/A",
+                        "PR-AUC": f"{m.pr_auc:.4f}" if m.pr_auc is not None else "N/A",
+                        "Test Support": f"{m.support:,}",
+                    }
+                ]
+            )
+            st.dataframe(perf_df, width="stretch", hide_index=True)
+            st.caption(
+                f"Evaluated on {active_model.test_size:,} held-out test rows "
+                f"(trained on {active_model.train_size:,} rows)."
+            )
 
 
 def render_dataset_explorer(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
@@ -438,7 +458,8 @@ def render_dataset_explorer(df: pd.DataFrame | None, target_col: str | None, sch
             y="count",
             text="percentage",
             title=f"Class Balance ({target_col})",
-            color_discrete_sequence=[PALETTE_PRIMARY],
+            color=target_col,
+            color_discrete_sequence=[PALETTE_BLUE, PALETTE_ROSE],
         )
         fig.update_traces(texttemplate="%{text:.1f}%", textposition="outside")
         st.plotly_chart(style_plotly_fig(fig, height=320), width="stretch")
@@ -683,7 +704,7 @@ def render_model_evaluation(df: pd.DataFrame | None, target_col: str | None) -> 
         fig_cm = px.imshow(
             cm_df,
             text_auto=True,
-            color_continuous_scale=[[0, "#F8FAFC"], [1, PALETTE_PRIMARY]],
+            color_continuous_scale=[[0, "#F3F7FB"], [1, PALETTE_BLUE]],
             title="Confusion Matrix (Held-out Test Split)",
         )
         fig_cm.update_layout(coloraxis_showscale=False)
@@ -777,7 +798,7 @@ def render_prediction_explorer(df: pd.DataFrame | None, schema) -> None:
                             x="probability_range",
                             y="count",
                             title="Aggregate Probability Score Distribution",
-                            color_discrete_sequence=[PALETTE_PRIMARY],
+                            color_discrete_sequence=[PALETTE_BLUE],
                         )
                         st.plotly_chart(style_plotly_fig(fig, height=320), width="stretch")
                 except Exception as exc:  # noqa: BLE001
@@ -862,10 +883,11 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
             y="feature",
             orientation="h",
             title=f"Global Feature Attribution ({global_res.method_used})",
-            color_discrete_sequence=[PALETTE_PRIMARY],
+            color_discrete_sequence=[PALETTE_BLUE],
         )
-        st.plotly_chart(style_plotly_fig(fig, height=360), width="stretch")
-        st.dataframe(global_res.importance_df, width="stretch", hide_index=True)
+        with st.container(border=True):
+            st.plotly_chart(style_plotly_fig(fig, height=360), width="stretch")
+            st.dataframe(global_res.importance_df, width="stretch", hide_index=True)
 
     st.divider()
     st.subheader("Local Explanation (Selected Demonstration Record)")
@@ -885,7 +907,7 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
         if l_res.fallback_reason:
             st.warning(l_res.fallback_reason)
         colors = [
-            PALETTE_AMBER if float(v) > 0 else PALETTE_PRIMARY
+            PALETTE_ROSE if float(v) > 0 else PALETTE_BLUE
             for v in l_res.contributions_df["contribution"]
         ]
         fig_l = go.Figure(
@@ -897,11 +919,12 @@ def render_explainable_ai(df: pd.DataFrame | None, target_col: str | None, schem
             )
         )
         fig_l.update_layout(
-            title="Local Feature Contributions (Amber = pushes toward attrition, Blue = toward retention)",
+            title="Local Feature Contributions (Rose = pushes toward attrition, Blue = toward retention)",
             yaxis={"autorange": "reversed"},
         )
-        st.plotly_chart(style_plotly_fig(fig_l, height=360), width="stretch")
-        st.dataframe(l_res.contributions_df, width="stretch", hide_index=True)
+        with st.container(border=True):
+            st.plotly_chart(style_plotly_fig(fig_l, height=360), width="stretch")
+            st.dataframe(l_res.contributions_df, width="stretch", hide_index=True)
 
 
 def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, schema) -> None:
@@ -921,15 +944,19 @@ def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, 
             f"Excluded identifier column(s) for privacy: {', '.join(overview.identifier_columns_excluded)}"
         )
 
-    c1, c2, c3 = st.columns(3)
-    c1.metric("Total Records (Raw)", f"{overview.total_records:,}")
+    c1, c2, c3, c4 = st.columns(4)
+    c1.metric("Total Employees (Raw)", f"{overview.total_records:,}")
     c2.metric(
-        "Attrition Rate (Raw)",
-        f"{overview.attrition_rate * 100:.2f}%" if overview.attrition_rate is not None else "Unlabeled",
+        "Active Employees",
+        f"{overview.retained_count:,}" if overview.retained_count is not None else "N/A",
     )
     c3.metric(
-        "Attrited Count (Raw)",
+        "Total Attrition",
         f"{overview.attrition_count:,}" if overview.attrition_count is not None else "N/A",
+    )
+    c4.metric(
+        "Attrition Rate",
+        f"{overview.attrition_rate * 100:.2f}%" if overview.attrition_rate is not None else "Unlabeled",
     )
     st.caption(
         f"Denominator: {overview.total_records:,} raw rows "
@@ -939,35 +966,37 @@ def render_workforce_analytics(df: pd.DataFrame | None, target_col: str | None, 
 
     if schema.categorical_columns:
         st.subheader("Group Comparison")
-        cat_col = st.selectbox("Group By Categorical Feature", schema.categorical_columns)
-        grp_df = compute_group_summary(df, cat_col, target_col=target_col, numeric_cols=schema.numerical_columns)
-        st.dataframe(grp_df, width="stretch", hide_index=True)
-        y_metric = "attrition_rate_pct" if "attrition_rate_pct" in grp_df.columns else "headcount"
-        plot_df = grp_df.dropna(subset=[y_metric])
-        fig = px.bar(
-            plot_df,
-            x=cat_col,
-            y=y_metric,
-            title=f"Aggregate {y_metric.replace('_', ' ').title()} by {cat_col}",
-            color_discrete_sequence=[PALETTE_PRIMARY],
-        )
-        st.plotly_chart(style_plotly_fig(fig, height=340), width="stretch")
+        with st.container(border=True):
+            cat_col = st.selectbox("Group By Categorical Feature", schema.categorical_columns)
+            grp_df = compute_group_summary(df, cat_col, target_col=target_col, numeric_cols=schema.numerical_columns)
+            st.dataframe(grp_df, width="stretch", hide_index=True)
+            y_metric = "attrition_rate_pct" if "attrition_rate_pct" in grp_df.columns else "headcount"
+            plot_df = grp_df.dropna(subset=[y_metric])
+            fig = px.bar(
+                plot_df,
+                x=cat_col,
+                y=y_metric,
+                title=f"Aggregate {y_metric.replace('_', ' ').title()} by {cat_col}",
+                color_discrete_sequence=[PALETTE_BLUE],
+            )
+            st.plotly_chart(style_plotly_fig(fig, height=340), width="stretch")
 
     if schema.numerical_columns:
         st.subheader("Numerical Distribution")
-        num_col = st.selectbox("Inspect Numerical Distribution", schema.numerical_columns)
-        num_comp = compute_numerical_comparison(df, num_col, target_col=target_col)
-        if not num_comp.empty:
-            st.dataframe(num_comp, width="stretch", hide_index=True)
-        fig_hist = px.histogram(
-            df,
-            x=num_col,
-            color=target_col if (target_col and target_col in df.columns) else None,
-            barmode="overlay",
-            title=f"Distribution of {num_col}",
-            color_discrete_sequence=[PALETTE_PRIMARY, PALETTE_AMBER],
-        )
-        st.plotly_chart(style_plotly_fig(fig_hist, height=340), width="stretch")
+        with st.container(border=True):
+            num_col = st.selectbox("Inspect Numerical Distribution", schema.numerical_columns)
+            num_comp = compute_numerical_comparison(df, num_col, target_col=target_col)
+            if not num_comp.empty:
+                st.dataframe(num_comp, width="stretch", hide_index=True)
+            fig_hist = px.histogram(
+                df,
+                x=num_col,
+                color=target_col if (target_col and target_col in df.columns) else None,
+                barmode="overlay",
+                title=f"Distribution of {num_col}",
+                color_discrete_sequence=[PALETTE_BLUE, PALETTE_ROSE],
+            )
+            st.plotly_chart(style_plotly_fig(fig_hist, height=340), width="stretch")
 
 
 def _status_badge_html(status: str) -> str:
