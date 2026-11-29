@@ -33,6 +33,11 @@ export function WorkforceAnalyticsPage({ datasetFp }: { datasetFp?: string }) {
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
+    setGroupCol(null);
+    setNumCol(null);
+  }, [datasetFp]);
+
+  useEffect(() => {
     setErr(null);
     api
       .getAnalytics(groupCol, numCol)
@@ -272,6 +277,51 @@ export function ModelMonitoringPage() {
               disappeared_categories: c.disappeared_categories.join(", ") || "None",
             }))}
           />
+          {report.prediction_summary &&
+            report.prediction_summary.predicted_positive_rate !== undefined && (
+              <>
+                <h3 className="mb-2 mt-4 text-sm font-semibold text-slate-900">
+                  Prediction Distribution Summary
+                </h3>
+                <DataTable
+                  rows={[
+                    {
+                      Model: report.prediction_summary.model_version ?? "N/A",
+                      "Predicted Positive Rate": `${(
+                        report.prediction_summary.predicted_positive_rate * 100
+                      ).toFixed(2)}%`,
+                      "Mean Score":
+                        report.prediction_summary.mean_probability !== null &&
+                        report.prediction_summary.mean_probability !== undefined
+                          ? report.prediction_summary.mean_probability.toFixed(4)
+                          : "N/A",
+                    },
+                  ]}
+                />
+              </>
+            )}
+          {report.delayed_performance && (
+            <>
+              <h3 className="mb-2 mt-4 text-sm font-semibold text-slate-900">
+                Delayed Ground-Truth Performance
+              </h3>
+              <DataTable
+                rows={[
+                  {
+                    Accuracy: report.delayed_performance.accuracy.toFixed(4),
+                    Precision: report.delayed_performance.precision.toFixed(4),
+                    Recall: report.delayed_performance.recall.toFixed(4),
+                    "F1 Score": report.delayed_performance.f1.toFixed(4),
+                    "ROC-AUC":
+                      report.delayed_performance.roc_auc !== null
+                        ? report.delayed_performance.roc_auc.toFixed(4)
+                        : "N/A",
+                    Support: report.delayed_performance.support,
+                  },
+                ]}
+              />
+            </>
+          )}
         </Card>
       )}
 
@@ -317,6 +367,25 @@ export function ReportsDocsPage() {
         subtitle="Export aggregate model summaries and browse system, data, and responsible-AI documentation."
       />
       <Card title="Model Summary Report">
+        <div className="mb-3">
+          <button
+            type="button"
+            onClick={() => {
+              const blob = new Blob([summary.markdown], {
+                type: "text/markdown;charset=utf-8;",
+              });
+              const url = URL.createObjectURL(blob);
+              const a = document.createElement("a");
+              a.href = url;
+              a.download = "model_summary_report.md";
+              a.click();
+              URL.revokeObjectURL(url);
+            }}
+            className="rounded-md border border-slate-200 bg-white px-3.5 py-1.5 text-xs font-semibold text-slate-700 hover:bg-subtle"
+          >
+            Download Model Summary (.md)
+          </button>
+        </div>
         <pre className="overflow-x-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-canvas p-4 text-xs leading-relaxed text-slate-800">
           {summary.markdown}
         </pre>

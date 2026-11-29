@@ -48,6 +48,11 @@ export function OverviewPage({ overview }: { overview: OverviewResponse | null }
   const [salFilter, setSalFilter] = useState("All");
 
   useEffect(() => {
+    setDeptFilter("All");
+    setSalFilter("All");
+  }, [overview?.dataset_fingerprint]);
+
+  useEffect(() => {
     if (!overview?.dataset_loaded) return;
     api
       .getExecutiveDashboard(deptFilter, salFilter)
@@ -259,31 +264,37 @@ export function OverviewPage({ overview }: { overview: OverviewResponse | null }
             <h2 className="mb-3 text-center text-sm font-bold text-accent-blue">
               Attrition by Salary Tier
             </h2>
-            <div className="space-y-3">
-              {exec.salary_lollipop.map((item, idx) => {
-                const pct = Math.max(12, Math.round((item.count / maxLollipop) * 100));
-                const color = LOLLIPOP_COLORS[idx % LOLLIPOP_COLORS.length];
-                return (
-                  <div key={item.label} className="flex items-center gap-2.5">
-                    <span className="w-14 text-right text-xs font-medium capitalize text-slate-600">
-                      {item.label}
-                    </span>
-                    <div className="relative flex flex-1 items-center">
-                      <div
-                        className="h-2 rounded-full"
-                        style={{ width: `${pct}%`, backgroundColor: color }}
-                      />
-                      <span
-                        className="-ml-2 inline-flex h-6 min-w-[28px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white shadow-sm"
-                        style={{ backgroundColor: color }}
-                      >
-                        {item.count}
+            {exec.salary_lollipop.length > 0 ? (
+              <div className="space-y-3">
+                {exec.salary_lollipop.map((item, idx) => {
+                  const pct = Math.max(12, Math.round((item.count / maxLollipop) * 100));
+                  const color = LOLLIPOP_COLORS[idx % LOLLIPOP_COLORS.length];
+                  return (
+                    <div key={item.label} className="flex items-center gap-2.5">
+                      <span className="w-14 text-right text-xs font-medium capitalize text-slate-600">
+                        {item.label}
                       </span>
+                      <div className="relative flex flex-1 items-center">
+                        <div
+                          className="h-2 rounded-full"
+                          style={{ width: `${pct}%`, backgroundColor: color }}
+                        />
+                        <span
+                          className="-ml-2 inline-flex h-6 min-w-[28px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white shadow-sm"
+                          style={{ backgroundColor: color }}
+                        >
+                          {item.count}
+                        </span>
+                      </div>
                     </div>
-                  </div>
-                );
-              })}
-            </div>
+                  );
+                })}
+              </div>
+            ) : (
+              <p className="text-center text-xs text-slate-500">
+                Salary tier column not present in this dataset.
+              </p>
+            )}
           </div>
         </div>
       )}

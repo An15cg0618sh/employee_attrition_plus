@@ -226,6 +226,12 @@ export interface MonitoringReport {
     chi2_p_value: number | null;
     chi2_status: string;
   }[];
+  prediction_summary?: {
+    model_version?: string;
+    predicted_positive_rate?: number;
+    mean_probability?: number | null;
+  };
+  delayed_performance?: ModelMetrics | null;
   reasons: string[];
   disclaimer: string;
 }
