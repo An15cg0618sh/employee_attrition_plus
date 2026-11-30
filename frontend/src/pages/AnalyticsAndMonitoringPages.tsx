@@ -1,4 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
+import remarkGfm from "remark-gfm";
 import {
   Bar,
   BarChart,
@@ -10,6 +12,7 @@ import {
 } from "recharts";
 import { api } from "../api/client";
 import {
+  ActiveFilterBar,
   AlertBanner,
   Card,
   DataTable,
@@ -20,13 +23,24 @@ import {
   StatusBadge,
 } from "../components/ui";
 import type {
+  AnalyticsFilters,
   AnalyticsResponse,
   MonitoringHistoryResponse,
   MonitoringReport,
   ReportsSummaryResponse,
 } from "../types/api";
 
-export function WorkforceAnalyticsPage({ datasetFp }: { datasetFp?: string }) {
+export function WorkforceAnalyticsPage({
+  datasetFp,
+  filters,
+  onFiltersChange,
+  onResetFilters,
+}: {
+  datasetFp?: string;
+  filters: AnalyticsFilters;
+  onFiltersChange: (next: AnalyticsFilters) => void;
+  onResetFilters: () => void;
+}) {
   const [groupCol, setGroupCol] = useState<string | null>(null);
   const [numCol, setNumCol] = useState<string | null>(null);
   const [data, setData] = useState<AnalyticsResponse | null>(null);
@@ -40,10 +54,10 @@ export function WorkforceAnalyticsPage({ datasetFp }: { datasetFp?: string }) {
   useEffect(() => {
     setErr(null);
     api
-      .getAnalytics(groupCol, numCol)
+      .getAnalytics(groupCol, numCol, filters)
       .then(setData)
       .catch((e: Error) => setErr(e.message));
-  }, [datasetFp, groupCol, numCol]);
+  }, [datasetFp, groupCol, numCol, filters.department, filters.salary]);
 
   if (err) return <AlertBanner tone="error">{err}</AlertBanner>;
   if (!data) return <LoadingSkeleton label="Loading workforce analytics..." />;
@@ -67,6 +81,12 @@ export function WorkforceAnalyticsPage({ datasetFp }: { datasetFp?: string }) {
         subtitle="Explore aggregate workforce trends with automatic identifier stripping and small-group privacy suppression."
       />
       <ResponsibleNotice text={data.notice} />
+      <ActiveFilterBar
+        filters={filters}
+        options={data.filters}
+        onChange={onFiltersChange}
+        onReset={onResetFilters}
+      />
       {o.identifier_columns_excluded.length > 0 && (
         <AlertBanner tone="warning">
           Excluded identifier column(s) for privacy:{" "}
@@ -162,11 +182,13 @@ export function WorkforceAnalyticsPage({ datasetFp }: { datasetFp?: string }) {
   );
 }
 
-export function ModelMonitoringPage() {
+export function ModelMonitoringPage({ filters }: { filters: AnalyticsFilters }) {
   const [histData, setHistData] = useState<MonitoringHistoryResponse | null>(null);
   const [report, setReport] = useState<MonitoringReport | null>(null);
   const [batchFile, setBatchFile] = useState<File | null>(null);
+  const [clearing, setClearing] = useState(false);
   const [err, setErr] = useState<string | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
 
   const loadHist = () => {
     api
@@ -189,11 +211,28 @@ export function ModelMonitoringPage() {
     }
     setErr(null);
     try {
-      const rep = await api.runMonitoring(batchFile);
+      const rep = await api.runMonitoring(batchFile, filters);
       setReport(rep);
       loadHist();
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : String(e));
+    }
+  };
+
+  const handleClearReport = async () => {
+    setClearing(true);
+    setErr(null);
+    try {
+      await api.clearLatestMonitoringReport();
+      setReport(null);
+      setBatchFile(null);
+      if (fileInputRef.current) fileInputRef.current.value = "";
+      const res = await api.getMonitoringHistory();
+      setHistData(res);
+    } catch (e: unknown) {
+      setErr(e instanceof Error ? e.message : String(e));
+    } finally {
+      setClearing(false);
     }
   };
 
@@ -221,6 +260,7 @@ export function ModelMonitoringPage() {
         </p>
         <div className="mb-3">
           <input
+            ref={fileInputRef}
             id="mon-file-input"
             type="file"
             accept=".csv"
@@ -243,7 +283,20 @@ export function ModelMonitoringPage() {
       </Card>
 
       {report && (
-        <Card title="Latest Batch Report">
+        <Card
+          title="Latest Batch Report"
+          headerAction={
+            <button
+              id="btn-clear-monitoring-report"
+              type="button"
+              disabled={clearing}
+              onClick={handleClearReport}
+              className="rounded-md border border-red-200 bg-red-50 px-3 py-1 text-xs font-semibold text-red-700 transition hover:bg-red-100 disabled:opacity-50"
+            >
+              {clearing ? "Clearing..." : "Delete Report"}
+            </button>
+          }
+        >
           <div className="mb-3">
             <StatusBadge status={report.status} />
           </div>
@@ -341,6 +394,82 @@ export function ModelMonitoringPage() {
   );
 }
 
+const markdownComponents: Components = {
+  h1: ({ children }) => (
+    <h1 className="mb-3 mt-1 border-b border-slate-200 pb-2 text-lg font-bold text-slate-900">
+      {children}
+    </h1>
+  ),
+  h2: ({ children }) => (
+    <h2 className="mb-2 mt-5 border-b border-slate-100 pb-1 text-base font-semibold text-slate-900">
+      {children}
+    </h2>
+  ),
+  h3: ({ children }) => (
+    <h3 className="mb-1.5 mt-4 text-sm font-semibold text-slate-800">{children}</h3>
+  ),
+  p: ({ children }) => (
+    <p className="my-2 text-sm leading-relaxed text-slate-700">{children}</p>
+  ),
+  ul: ({ children }) => (
+    <ul className="my-2 list-disc space-y-1 pl-5 text-sm text-slate-700">{children}</ul>
+  ),
+  ol: ({ children }) => (
+    <ol className="my-2 list-decimal space-y-1 pl-5 text-sm text-slate-700">{children}</ol>
+  ),
+  li: ({ children }) => <li className="leading-relaxed">{children}</li>,
+  blockquote: ({ children }) => (
+    <blockquote className="my-3 border-l-4 border-brand-500 bg-subtle/60 px-3.5 py-2 text-sm italic text-slate-700">
+      {children}
+    </blockquote>
+  ),
+  table: ({ children }) => (
+    <div className="my-3 overflow-x-auto rounded-md border border-slate-200">
+      <table className="min-w-full divide-y divide-slate-200 text-left text-xs">
+        {children}
+      </table>
+    </div>
+  ),
+  thead: ({ children }) => <thead className="bg-subtle text-slate-700">{children}</thead>,
+  th: ({ children }) => (
+    <th className="whitespace-nowrap px-3 py-2 font-semibold text-slate-800">{children}</th>
+  ),
+  td: ({ children }) => (
+    <td className="border-t border-slate-100 px-3 py-2 text-slate-700">{children}</td>
+  ),
+  pre: ({ children }) => (
+    <pre className="my-3 overflow-x-auto rounded-md border border-slate-200 bg-slate-900 p-3.5 text-xs leading-relaxed text-slate-100 [&_code]:bg-transparent [&_code]:p-0 [&_code]:text-inherit">
+      {children}
+    </pre>
+  ),
+  code: ({ children }) => (
+    <code className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-xs text-slate-800">
+      {children}
+    </code>
+  ),
+  a: ({ href, children }) => (
+    <a
+      href={href}
+      target="_blank"
+      rel="noreferrer"
+      className="font-medium text-brand-600 underline hover:text-brand-700"
+    >
+      {children}
+    </a>
+  ),
+  hr: () => <hr className="my-4 border-slate-200" />,
+};
+
+function MarkdownView({ content }: { content: string }) {
+  return (
+    <div className="rounded-md border border-slate-200 bg-canvas p-5">
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={markdownComponents}>
+        {content}
+      </ReactMarkdown>
+    </div>
+  );
+}
+
 export function ReportsDocsPage() {
   const [summary, setSummary] = useState<ReportsSummaryResponse | null>(null);
   const [selectedDoc, setSelectedDoc] = useState<string>("");
@@ -386,9 +515,7 @@ export function ReportsDocsPage() {
             Download Model Summary (.md)
           </button>
         </div>
-        <pre className="overflow-x-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-canvas p-4 text-xs leading-relaxed text-slate-800">
-          {summary.markdown}
-        </pre>
+        <MarkdownView content={summary.markdown} />
       </Card>
       <Card title="Project Documentation">
         <div className="mb-3 max-w-xs">
@@ -404,9 +531,7 @@ export function ReportsDocsPage() {
             ))}
           </select>
         </div>
-        <pre className="overflow-x-auto whitespace-pre-wrap rounded-md border border-slate-200 bg-canvas p-4 text-xs leading-relaxed text-slate-800">
-          {docContent}
-        </pre>
+        <MarkdownView content={docContent} />
       </Card>
     </>
   );

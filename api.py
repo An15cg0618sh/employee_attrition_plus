@@ -82,6 +82,34 @@ def _df_to_records(df: pd.DataFrame) -> list[dict[str, Any]]:
     return [{str(k): _json_safe(v) for k, v in row.items()} for row in df.to_dict(orient="records")]
 
 
+def _apply_analytics_filters(
+    df: pd.DataFrame,
+    department: str | None = None,
+    salary: str | None = None,
+) -> pd.DataFrame:
+    """Safely filter a DataFrame by department/salary, ignoring unsupported columns."""
+    filtered = df
+    if department and department != "All" and "department" in filtered.columns:
+        filtered = filtered[filtered["department"].astype(str) == department]
+    if salary and salary != "All" and "salary" in filtered.columns:
+        filtered = filtered[filtered["salary"].astype(str) == salary]
+    return filtered
+
+
+def _get_filter_options(df: pd.DataFrame) -> dict[str, list[str]]:
+    depts = (
+        sorted(df["department"].dropna().astype(str).unique().tolist())
+        if "department" in df.columns
+        else []
+    )
+    salaries = (
+        sorted(df["salary"].dropna().astype(str).unique().tolist())
+        if "salary" in df.columns
+        else []
+    )
+    return {"departments": ["All", *depts], "salaries": ["All", *salaries]}
+
+
 class AppState:
     """In-memory server state isolating protected artifacts from session models."""
 
@@ -185,6 +213,8 @@ class TrainRequest(BaseModel):
     test_size: float = Field(default=DEFAULT_TEST_SIZE, ge=0.1, le=0.4)
     cv_folds: int = Field(default=DEFAULT_CV_FOLDS, ge=2, le=10)
     use_class_weight: bool = True
+    department: str | None = None
+    salary: str | None = None
 
 
 class OptimizeRequest(BaseModel):
@@ -194,6 +224,8 @@ class OptimizeRequest(BaseModel):
 
 class BatchPredictRequest(BaseModel):
     threshold: float = Field(default=0.5, ge=0.05, le=0.95)
+    department: str | None = None
+    salary: str | None = None
 
 
 class SinglePredictRequest(BaseModel):
@@ -203,10 +235,14 @@ class SinglePredictRequest(BaseModel):
 
 class GlobalExplainRequest(BaseModel):
     max_samples: int = Field(default=150, ge=20, le=300)
+    department: str | None = None
+    salary: str | None = None
 
 
 class LocalExplainRequest(BaseModel):
     row_index: int = Field(default=0, ge=0)
+    department: str | None = None
+    salary: str | None = None
 
 
 @app.get("/", include_in_schema=False)
@@ -341,19 +377,24 @@ def set_target_column(req: TargetUpdateRequest) -> dict[str, Any]:
 
 
 @app.get("/api/explorer")
-def get_explorer() -> dict[str, Any]:
+def get_explorer(
+    department: str | None = Query(default=None),
+    salary: str | None = Query(default=None),
+) -> dict[str, Any]:
     _, df, target_col, schema = state.active_df_and_schema()
     if df is None or schema is None:
         raise HTTPException(status_code=400, detail="No valid dataset loaded.")
 
-    summary = compute_dataset_summary(df, schema.numerical_columns, schema.categorical_columns)
-    corr = compute_correlation_matrix(df, schema.numerical_columns)
+    filter_options = _get_filter_options(df)
+    filtered = _apply_analytics_filters(df, department=department, salary=salary)
+    summary = compute_dataset_summary(filtered, schema.numerical_columns, schema.categorical_columns)
+    corr = compute_correlation_matrix(filtered, schema.numerical_columns)
     target_breakdown = (
-        _df_to_records(compute_target_breakdown(df, target_col))
-        if (target_col and target_col in df.columns)
+        _df_to_records(compute_target_breakdown(filtered, target_col))
+        if (target_col and target_col in filtered.columns)
         else []
     )
-    safe_cols = [c for c in df.columns if c not in schema.identifier_columns_detected]
+    safe_cols = [c for c in filtered.columns if c not in schema.identifier_columns_detected]
     return {
         "row_count": summary.row_count,
         "col_count": summary.col_count,
@@ -369,23 +410,44 @@ def get_explorer() -> dict[str, Any]:
             "matrix": _json_safe(corr.values.tolist()) if not corr.empty else [],
         },
         "preview_columns": safe_cols,
-        "preview_rows": _df_to_records(df[safe_cols].head(20)),
+        "preview_rows": _df_to_records(filtered[safe_cols].head(20)),
+        "filters": filter_options,
     }
 
 
 @app.get("/api/quality")
-def get_quality() -> dict[str, Any]:
-    _, df, _, schema = state.active_df_and_schema()
+def get_quality(
+    department: str | None = Query(default=None),
+    salary: str | None = Query(default=None),
+) -> dict[str, Any]:
+    _, df, target_col, schema = state.active_df_and_schema()
     if df is None or schema is None:
         raise HTTPException(status_code=400, detail="No valid dataset loaded.")
-    summary = compute_dataset_summary(df, schema.numerical_columns, schema.categorical_columns)
+    filtered = _apply_analytics_filters(df, department=department, salary=salary)
+    if filtered.empty:
+        return {
+            "row_count": 0,
+            "duplicate_columns": schema.duplicate_columns,
+            "duplicate_rows": 0,
+            "identifier_columns_detected": schema.identifier_columns_detected,
+            "missing_by_column": [],
+            "actionable_messages": ["No rows match the active filter."],
+            "is_valid_tabular": schema.is_valid_tabular,
+        }
+    summary = compute_dataset_summary(filtered, schema.numerical_columns, schema.categorical_columns)
+    f_schema = validate_dataset_schema(
+        filtered,
+        target_col=target_col,
+        duplicate_columns=schema.duplicate_columns,
+    )
     return {
-        "duplicate_columns": schema.duplicate_columns,
+        "row_count": summary.row_count,
+        "duplicate_columns": f_schema.duplicate_columns,
         "duplicate_rows": summary.duplicate_rows,
-        "identifier_columns_detected": schema.identifier_columns_detected,
+        "identifier_columns_detected": f_schema.identifier_columns_detected,
         "missing_by_column": _df_to_records(summary.missing_by_column),
         "actionable_messages": schema.actionable_messages,
-        "is_valid_tabular": schema.is_valid_tabular,
+        "is_valid_tabular": f_schema.is_valid_tabular,
     }
 
 
@@ -420,14 +482,32 @@ def train_model(req: TrainRequest) -> dict[str, Any]:
     if not req.feature_cols:
         raise HTTPException(status_code=400, detail="Select at least one feature column.")
 
+    is_filtered = bool(
+        (req.department and req.department != "All")
+        or (req.salary and req.salary != "All")
+    )
+    train_df = _apply_analytics_filters(df, department=req.department, salary=req.salary)
+    if len(train_df) < 10:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Filtered dataset has only {len(train_df)} row(s). At least 10 rows are required for training.",
+        )
+    f_schema = validate_dataset_schema(train_df, target_col=target_col)
+    if not f_schema.can_train:
+        raise HTTPException(
+            status_code=400,
+            detail="Filtered slice does not have 2 valid target classes for binary training. Clear filters or widen selection.",
+        )
+
     is_original = (
-        state.dataset_source_mode == "Original Dataset"
+        not is_filtered
+        and state.dataset_source_mode == "Original Dataset"
         and set(req.feature_cols) == set(ORIGINAL_FEATURE_COLS)
         and target_col == ORIGINAL_TARGET_COL
     )
     try:
         bundle, X_tr, X_te, y_tr, y_te = train_model_pipeline(
-            df=df,
+            df=train_df,
             feature_cols=req.feature_cols,
             target_col=target_col,
             model_type=req.model_type,
@@ -513,7 +593,10 @@ def predict_batch(req: BatchPredictRequest) -> dict[str, Any]:
             detail="Current dataset is incompatible with the active model. "
             + (" ".join(schema.actionable_messages) if schema else ""),
         )
-    summary, _, _ = predict_attrition_batch(bundle, df, threshold=req.threshold)
+    filtered = _apply_analytics_filters(df, department=req.department, salary=req.salary)
+    if filtered.empty:
+        raise HTTPException(status_code=400, detail="No rows match the active filter.")
+    summary, _, _ = predict_attrition_batch(bundle, filtered, threshold=req.threshold)
     return {
         "total_records": summary.total_records,
         "predicted_positive_count": summary.predicted_positive_count,
@@ -527,7 +610,11 @@ def predict_batch(req: BatchPredictRequest) -> dict[str, Any]:
 
 
 @app.get("/api/predict/sample-record/{row_index}")
-def get_sample_record(row_index: int) -> dict[str, Any]:
+def get_sample_record(
+    row_index: int,
+    department: str | None = Query(default=None),
+    salary: str | None = Query(default=None),
+) -> dict[str, Any]:
     bundle = state.active_model()
     if bundle is None:
         raise HTTPException(status_code=400, detail="No active model loaded.")
@@ -538,14 +625,16 @@ def get_sample_record(row_index: int) -> dict[str, Any]:
             "options": {},
             "max_index": 0,
         }
-    idx = max(0, min(row_index, len(df) - 1))
-    record = {c: _json_safe(df[c].iloc[idx]) for c in bundle.feature_cols}
+    filtered = _apply_analytics_filters(df, department=department, salary=salary)
+    source = filtered if not filtered.empty else df
+    idx = max(0, min(row_index, len(source) - 1))
+    record = {c: _json_safe(source[c].iloc[idx]) for c in bundle.feature_cols}
     options = {
         c: sorted(df[c].dropna().astype(str).unique().tolist())
         for c in bundle.categorical_cols
         if c in df.columns
     }
-    return {"record": record, "options": options, "max_index": len(df) - 1}
+    return {"record": record, "options": options, "max_index": len(source) - 1}
 
 
 @app.post("/api/predict/single")
@@ -574,13 +663,19 @@ def explain_global(req: GlobalExplainRequest) -> dict[str, Any]:
             detail="Load a schema-compatible dataset and active model first.",
         )
 
-    cache_key = f"{bundle.model_fingerprint}:{state.active_dataset_fp}:{req.max_samples}"
+    filtered = _apply_analytics_filters(df, department=req.department, salary=req.salary)
+    if filtered.empty:
+        raise HTTPException(status_code=400, detail="No rows match the active filter.")
+
+    dept_key = req.department or "All"
+    sal_key = req.salary or "All"
+    cache_key = f"{bundle.model_fingerprint}:{state.active_dataset_fp}:{dept_key}:{sal_key}:{req.max_samples}"
     cached = state.global_explanations.get(cache_key)
     if cached is None:
         y_series = None
-        if target_col and target_col in df.columns and schema.target_validation and schema.target_validation.is_valid:
-            y_series = df[target_col].map(schema.target_validation.mapping)
-        cached = compute_global_explanation(bundle, df, y_sample=y_series, max_samples=req.max_samples)
+        if target_col and target_col in filtered.columns and schema.target_validation and schema.target_validation.is_valid:
+            y_series = filtered[target_col].map(schema.target_validation.mapping)
+        cached = compute_global_explanation(bundle, filtered, y_sample=y_series, max_samples=req.max_samples)
         state.global_explanations[cache_key] = cached
 
     return {
@@ -601,9 +696,12 @@ def explain_local(req: LocalExplainRequest) -> dict[str, Any]:
             status_code=400,
             detail="Load a schema-compatible dataset and active model first.",
         )
-    idx = max(0, min(req.row_index, len(df) - 1))
-    res = compute_local_explanation(bundle, df.iloc[[idx]])
-    cache_key = f"{bundle.model_fingerprint}:{state.active_dataset_fp}"
+    filtered = _apply_analytics_filters(df, department=req.department, salary=req.salary)
+    if filtered.empty:
+        raise HTTPException(status_code=400, detail="No rows match the active filter.")
+    idx = max(0, min(req.row_index, len(filtered) - 1))
+    res = compute_local_explanation(bundle, filtered.iloc[[idx]])
+    cache_key = f"{bundle.model_fingerprint}:{state.active_dataset_fp}:{req.department or 'All'}:{req.salary or 'All'}"
     state.local_explanation = (cache_key, idx, res)
     return {
         "row_index": idx,
@@ -620,12 +718,16 @@ def explain_local(req: LocalExplainRequest) -> dict[str, Any]:
 def get_workforce_analytics(
     group_col: str | None = Query(default=None),
     num_col: str | None = Query(default=None),
+    department: str | None = Query(default=None),
+    salary: str | None = Query(default=None),
 ) -> dict[str, Any]:
     _, df, target_col, schema = state.active_df_and_schema()
     if df is None or schema is None:
         raise HTTPException(status_code=400, detail="No valid dataset loaded.")
 
-    overview = compute_workforce_overview(df, target_col=target_col)
+    filter_options = _get_filter_options(df)
+    filtered = _apply_analytics_filters(df, department=department, salary=salary)
+    overview = compute_workforce_overview(filtered, target_col=target_col)
     sel_cat = group_col if (group_col in schema.categorical_columns) else (
         schema.categorical_columns[0] if schema.categorical_columns else None
     )
@@ -636,21 +738,21 @@ def get_workforce_analytics(
     group_summary = (
         _df_to_records(
             compute_group_summary(
-                df, sel_cat, target_col=target_col, numeric_cols=schema.numerical_columns
+                filtered, sel_cat, target_col=target_col, numeric_cols=schema.numerical_columns
             )
         )
         if sel_cat
         else []
     )
     num_comparison = (
-        _df_to_records(compute_numerical_comparison(df, sel_num, target_col=target_col))
+        _df_to_records(compute_numerical_comparison(filtered, sel_num, target_col=target_col))
         if sel_num
         else []
     )
 
     histogram_bins: list[dict[str, Any]] = []
-    if sel_num and sel_num in df.columns:
-        vals = pd.to_numeric(df[sel_num], errors="coerce").dropna()
+    if sel_num and sel_num in filtered.columns:
+        vals = pd.to_numeric(filtered[sel_num], errors="coerce").dropna()
         if not vals.empty:
             counts, edges = np.histogram(vals, bins=12)
             for i in range(len(counts)):
@@ -663,12 +765,13 @@ def get_workforce_analytics(
 
     return {
         "notice": overview.notice,
+        "filters": filter_options,
         "overview": {
             "total_records": overview.total_records,
             "retained_count": overview.retained_count,
             "attrition_count": overview.attrition_count,
             "attrition_rate": overview.attrition_rate,
-            "duplicate_rows": schema.duplicate_row_count,
+            "duplicate_rows": int(filtered.duplicated().sum()),
             "identifier_columns_excluded": overview.identifier_columns_excluded,
         },
         "categorical_columns": schema.categorical_columns,
@@ -682,7 +785,11 @@ def get_workforce_analytics(
 
 
 @app.post("/api/monitoring/run")
-async def run_monitoring(file: UploadFile = File(...)) -> dict[str, Any]:
+async def run_monitoring(
+    file: UploadFile = File(...),
+    department: str | None = Query(default=None),
+    salary: str | None = Query(default=None),
+) -> dict[str, Any]:
     _, df, target_col, _ = state.active_df_and_schema()
     ref_profile = load_reference_profile()
     if ref_profile is None and df is not None:
@@ -700,8 +807,9 @@ async def run_monitoring(file: UploadFile = File(...)) -> dict[str, Any]:
     if not ing.success or ing.df is None:
         raise HTTPException(status_code=400, detail="; ".join(ing.errors))
 
+    batch_df = _apply_analytics_filters(ing.df, department=department, salary=salary)
     report = run_monitoring_check(
-        ing.df, ref_profile, bundle=state.active_model(), target_col=target_col
+        batch_df, ref_profile, bundle=state.active_model(), target_col=target_col
     )
     save_monitoring_run(report)
     state.last_monitoring_report = report
@@ -721,6 +829,13 @@ def get_monitoring_history() -> dict[str, Any]:
         if state.last_monitoring_report
         else None,
     }
+
+
+@app.delete("/api/monitoring/latest")
+def clear_latest_monitoring_report() -> dict[str, Any]:
+    """Clear the active session's latest batch report while preserving aggregate history."""
+    state.last_monitoring_report = None
+    return {"cleared": True}
 
 
 @app.get("/api/monitoring/export", response_class=PlainTextResponse)
@@ -770,22 +885,8 @@ def get_executive_dashboard(
         raise HTTPException(status_code=400, detail="No valid dataset loaded.")
 
     clean_df, _ = strip_identifier_columns(df)
-    all_depts = (
-        sorted(clean_df["department"].dropna().astype(str).unique().tolist())
-        if "department" in clean_df.columns
-        else []
-    )
-    all_salaries = (
-        sorted(clean_df["salary"].dropna().astype(str).unique().tolist())
-        if "salary" in clean_df.columns
-        else []
-    )
-
-    filtered = clean_df.copy()
-    if department and department != "All" and "department" in filtered.columns:
-        filtered = filtered[filtered["department"].astype(str) == department]
-    if salary and salary != "All" and "salary" in filtered.columns:
-        filtered = filtered[filtered["salary"].astype(str) == salary]
+    filter_options = _get_filter_options(clean_df)
+    filtered = _apply_analytics_filters(clean_df, department=department, salary=salary)
 
     ov = compute_workforce_overview(filtered, target_col=target_col)
     avg_hours = (
@@ -844,21 +945,39 @@ def get_executive_dashboard(
 
     # 4. Department x Salary Heatmap Matrix (respecting n >= 5 suppression)
     heatmap_rows: list[dict[str, Any]] = []
-    if "department" in filtered.columns and "salary" in filtered.columns and target_col in filtered.columns:
-        work = filtered.dropna(subset=[target_col]).copy()
-        work["department"] = work["department"].fillna("Missing").astype(str)
-        work["salary"] = work["salary"].fillna("Missing").astype(str)
-        ct_all = pd.crosstab(work["department"], work["salary"])
-        ct_attr = pd.crosstab(work[work[target_col] == 1]["department"], work[work[target_col] == 1]["salary"])
-        for dept in sorted(ct_all.index.tolist())[:9]:
-            row_obj: dict[str, Any] = {"department": dept}
-            for sal in ("low", "medium", "high"):
-                n_cell = int(ct_all.loc[dept, sal]) if sal in ct_all.columns else 0
-                if n_cell < 5:
-                    row_obj[sal] = None
-                else:
-                    row_obj[sal] = int(ct_attr.loc[dept, sal]) if (dept in ct_attr.index and sal in ct_attr.columns) else 0
-            heatmap_rows.append(row_obj)
+    if (
+        "department" in filtered.columns
+        and "salary" in filtered.columns
+        and target_col
+        and target_col in filtered.columns
+    ):
+        from src.workforce_analytics import _normalized_binary_target
+
+        y_norm = _normalized_binary_target(filtered, target_col)
+        if y_norm is not None:
+            work = filtered.copy()
+            work["_y_bin"] = y_norm
+            work = work.dropna(subset=["_y_bin"])
+            work["department"] = work["department"].fillna("Missing").astype(str)
+            work["salary"] = work["salary"].fillna("Missing").astype(str)
+            ct_all = pd.crosstab(work["department"], work["salary"])
+            ct_attr = pd.crosstab(
+                work[work["_y_bin"] == 1]["department"],
+                work[work["_y_bin"] == 1]["salary"],
+            )
+            for dept in sorted(ct_all.index.tolist())[:9]:
+                row_obj: dict[str, Any] = {"department": dept}
+                for sal in ("low", "medium", "high"):
+                    n_cell = int(ct_all.loc[dept, sal]) if sal in ct_all.columns else 0
+                    if n_cell < 5:
+                        row_obj[sal] = None
+                    else:
+                        row_obj[sal] = (
+                            int(ct_attr.loc[dept, sal])
+                            if (dept in ct_attr.index and sal in ct_attr.columns)
+                            else 0
+                        )
+                heatmap_rows.append(row_obj)
 
     # 5. Attrition by Tenure (time_spend_company horizontal bars)
     tenure_bars: list[dict[str, Any]] = []
@@ -872,7 +991,7 @@ def get_executive_dashboard(
 
     # 6. Top 5 Departments: Retained vs Attrited Donut Rings
     dept_donuts: list[dict[str, Any]] = []
-    if "department" in filtered.columns and target_col in filtered.columns:
+    if "department" in filtered.columns and target_col and target_col in filtered.columns:
         top5 = compute_group_summary(filtered, "department", target_col=target_col).head(5)
         for r in _df_to_records(top5):
             hc = int(r.get("headcount", 0))
@@ -888,7 +1007,7 @@ def get_executive_dashboard(
                 )
 
     return {
-        "filters": {"departments": ["All", *all_depts], "salaries": ["All", *all_salaries]},
+        "filters": filter_options,
         "kpis": {
             "total_employees": ov.total_records,
             "active_employees": ov.retained_count,

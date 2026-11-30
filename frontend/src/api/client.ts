@@ -31,6 +31,18 @@ async function request<T>(url: string, options?: RequestInit): Promise<T> {
   return body as T;
 }
 
+function filterQuery(filters?: { department?: string; salary?: string }): string {
+  const params = new URLSearchParams();
+  if (filters?.department && filters.department !== "All") {
+    params.set("department", filters.department);
+  }
+  if (filters?.salary && filters.salary !== "All") {
+    params.set("salary", filters.salary);
+  }
+  const qs = params.toString();
+  return qs ? `?${qs}` : "";
+}
+
 export const api = {
   getHealth: () => request<HealthResponse>("/api/health"),
   getOverview: () => request<OverviewResponse>("/api/overview"),
@@ -56,8 +68,10 @@ export const api = {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ model_key }),
     }),
-  getExplorer: () => request<ExplorerResponse>("/api/explorer"),
-  getQuality: () => request<QualityResponse>("/api/quality"),
+  getExplorer: (filters?: { department?: string; salary?: string }) =>
+    request<ExplorerResponse>(`/api/explorer${filterQuery(filters)}`),
+  getQuality: (filters?: { department?: string; salary?: string }) =>
+    request<QualityResponse>(`/api/quality${filterQuery(filters)}`),
   getComparison: () => request<ComparisonResponse>("/api/models/comparison"),
   trainModel: (payload: {
     feature_cols: string[];
@@ -65,6 +79,8 @@ export const api = {
     test_size: number;
     cv_folds: number;
     use_class_weight: boolean;
+    department?: string;
+    salary?: string;
   }) =>
     request<{ message: string }>("/api/models/train", {
       method: "POST",
@@ -80,48 +96,91 @@ export const api = {
         body: JSON.stringify(payload),
       }
     ),
-  predictBatch: (threshold: number) =>
+  predictBatch: (
+    threshold: number,
+    filters?: { department?: string; salary?: string }
+  ) =>
     request<BatchPredictionResponse>("/api/predict/batch", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ threshold }),
+      body: JSON.stringify({
+        threshold,
+        department: filters?.department,
+        salary: filters?.salary,
+      }),
     }),
-  getSampleRecord: (rowIndex: number) =>
-    request<SampleRecordResponse>(`/api/predict/sample-record/${rowIndex}`),
+  getSampleRecord: (
+    rowIndex: number,
+    filters?: { department?: string; salary?: string }
+  ) =>
+    request<SampleRecordResponse>(
+      `/api/predict/sample-record/${rowIndex}${filterQuery(filters)}`
+    ),
   predictSingle: (record: Record<string, unknown>, threshold: number) =>
     request<SinglePredictionResponse>("/api/predict/single", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ record, threshold }),
     }),
-  explainGlobal: (max_samples: number) =>
+  explainGlobal: (
+    max_samples: number,
+    filters?: { department?: string; salary?: string }
+  ) =>
     request<GlobalExplainResponse>("/api/explain/global", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ max_samples }),
+      body: JSON.stringify({
+        max_samples,
+        department: filters?.department,
+        salary: filters?.salary,
+      }),
     }),
-  explainLocal: (row_index: number) =>
+  explainLocal: (
+    row_index: number,
+    filters?: { department?: string; salary?: string }
+  ) =>
     request<LocalExplainResponse>("/api/explain/local", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ row_index }),
+      body: JSON.stringify({
+        row_index,
+        department: filters?.department,
+        salary: filters?.salary,
+      }),
     }),
-  getAnalytics: (groupCol?: string | null, numCol?: string | null) => {
+  getAnalytics: (
+    groupCol?: string | null,
+    numCol?: string | null,
+    filters?: { department?: string; salary?: string }
+  ) => {
     const params = new URLSearchParams();
     if (groupCol) params.set("group_col", groupCol);
     if (numCol) params.set("num_col", numCol);
+    if (filters?.department && filters.department !== "All") {
+      params.set("department", filters.department);
+    }
+    if (filters?.salary && filters.salary !== "All") {
+      params.set("salary", filters.salary);
+    }
     return request<AnalyticsResponse>(`/api/analytics?${params.toString()}`);
   },
-  runMonitoring: (file: File) => {
+  runMonitoring: (
+    file: File,
+    filters?: { department?: string; salary?: string }
+  ) => {
     const fd = new FormData();
     fd.append("file", file);
-    return request<MonitoringReport>("/api/monitoring/run", {
+    return request<MonitoringReport>(`/api/monitoring/run${filterQuery(filters)}`, {
       method: "POST",
       body: fd,
     });
   },
   getMonitoringHistory: () =>
     request<MonitoringHistoryResponse>("/api/monitoring/history"),
+  clearLatestMonitoringReport: () =>
+    request<{ cleared: boolean }>("/api/monitoring/latest", {
+      method: "DELETE",
+    }),
   getReportsSummary: () =>
     request<ReportsSummaryResponse>("/api/reports/summary"),
   getDocContent: (name: string) =>

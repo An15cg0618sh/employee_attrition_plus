@@ -25,6 +25,33 @@ export const PAGES: PageId[] = [
   "Reports & Documentation",
 ];
 
+export const PAGE_SLUGS: Record<PageId, string> = {
+  "Overview Dashboard": "overview",
+  "Dataset Explorer": "dataset-explorer",
+  "Data Quality": "data-quality",
+  "Model Training": "model-training",
+  "Model Evaluation": "model-evaluation",
+  "Model Comparison": "model-comparison",
+  "Prediction Explorer": "prediction-explorer",
+  "Explainable AI": "explainable-ai",
+  "Workforce Analytics": "workforce-analytics",
+  "Model Monitoring": "model-monitoring",
+  "Reports & Documentation": "reports-documentation",
+};
+
+const SLUG_TO_PAGE: Record<string, PageId> = Object.fromEntries(
+  Object.entries(PAGE_SLUGS).map(([page, slug]) => [slug, page as PageId])
+);
+
+export function pageFromHash(hash: string): PageId | null {
+  const cleaned = hash.replace(/^#\/?/, "").trim().toLowerCase();
+  if (!cleaned) return null;
+  if (cleaned in SLUG_TO_PAGE) return SLUG_TO_PAGE[cleaned];
+  const decoded = decodeURIComponent(cleaned);
+  const matched = PAGES.find((p) => p.toLowerCase() === decoded);
+  return matched ?? null;
+}
+
 export interface ModelMetrics {
   accuracy: number;
   precision: number;
@@ -108,6 +135,11 @@ export interface OverviewResponse {
   supported_model_types?: Record<string, string>;
 }
 
+export interface AnalyticsFilters {
+  department: string;
+  salary: string;
+}
+
 export interface ExplorerResponse {
   row_count: number;
   col_count: number;
@@ -124,9 +156,11 @@ export interface ExplorerResponse {
   };
   preview_columns: string[];
   preview_rows: Record<string, unknown>[];
+  filters?: { departments: string[]; salaries: string[] };
 }
 
 export interface QualityResponse {
+  row_count?: number;
   duplicate_columns: string[];
   duplicate_rows: number;
   identifier_columns_detected: string[];
@@ -191,6 +225,7 @@ export interface LocalExplainResponse {
 
 export interface AnalyticsResponse {
   notice: string;
+  filters?: { departments: string[]; salaries: string[] };
   overview: {
     total_records: number;
     retained_count: number | null;

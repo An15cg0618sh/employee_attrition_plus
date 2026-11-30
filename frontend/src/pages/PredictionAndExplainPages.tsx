@@ -20,6 +20,7 @@ import {
   ResponsibleNotice,
 } from "../components/ui";
 import type {
+  AnalyticsFilters,
   BatchPredictionResponse,
   GlobalExplainResponse,
   LocalExplainResponse,
@@ -28,7 +29,13 @@ import type {
   SinglePredictionResponse,
 } from "../types/api";
 
-export function PredictionExplorerPage({ overview }: { overview: OverviewResponse | null }) {
+export function PredictionExplorerPage({
+  overview,
+  filters,
+}: {
+  overview: OverviewResponse | null;
+  filters: AnalyticsFilters;
+}) {
   const [threshold, setThreshold] = useState(0.5);
   const [batchRes, setBatchRes] = useState<BatchPredictionResponse | null>(null);
   const [sample, setSample] = useState<SampleRecordResponse | null>(null);
@@ -37,9 +44,10 @@ export function PredictionExplorerPage({ overview }: { overview: OverviewRespons
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
+    setBatchRes(null);
     if (!overview?.active_model) return;
     api
-      .getSampleRecord(0)
+      .getSampleRecord(0, filters)
       .then((res) => {
         setSample(res);
         const init: Record<string, string | number> = {};
@@ -49,7 +57,12 @@ export function PredictionExplorerPage({ overview }: { overview: OverviewRespons
         setFormValues(init);
       })
       .catch(() => {});
-  }, [overview?.dataset_fingerprint, overview?.active_model?.model_id]);
+  }, [
+    overview?.dataset_fingerprint,
+    overview?.active_model?.model_id,
+    filters.department,
+    filters.salary,
+  ]);
 
   if (!overview?.active_model) {
     return (
@@ -68,7 +81,7 @@ export function PredictionExplorerPage({ overview }: { overview: OverviewRespons
   const handleBatch = async () => {
     setErr(null);
     try {
-      setBatchRes(await api.predictBatch(threshold));
+      setBatchRes(await api.predictBatch(threshold, filters));
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : String(e));
     }
@@ -224,7 +237,13 @@ export function PredictionExplorerPage({ overview }: { overview: OverviewRespons
   );
 }
 
-export function ExplainableAiPage({ overview }: { overview: OverviewResponse | null }) {
+export function ExplainableAiPage({
+  overview,
+  filters,
+}: {
+  overview: OverviewResponse | null;
+  filters: AnalyticsFilters;
+}) {
   const [maxSamples, setMaxSamples] = useState(150);
   const [rowIndex, setRowIndex] = useState(0);
   const [globalRes, setGlobalRes] = useState<GlobalExplainResponse | null>(null);
@@ -235,7 +254,12 @@ export function ExplainableAiPage({ overview }: { overview: OverviewResponse | n
   useEffect(() => {
     setGlobalRes(null);
     setLocalRes(null);
-  }, [overview?.dataset_fingerprint, overview?.active_model?.model_id]);
+  }, [
+    overview?.dataset_fingerprint,
+    overview?.active_model?.model_id,
+    filters.department,
+    filters.salary,
+  ]);
 
   if (!overview?.readiness?.can_predict || !overview?.active_model) {
     return (
@@ -252,7 +276,7 @@ export function ExplainableAiPage({ overview }: { overview: OverviewResponse | n
     setBusy(true);
     setErr(null);
     try {
-      setGlobalRes(await api.explainGlobal(maxSamples));
+      setGlobalRes(await api.explainGlobal(maxSamples, filters));
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {
@@ -264,7 +288,7 @@ export function ExplainableAiPage({ overview }: { overview: OverviewResponse | n
     setBusy(true);
     setErr(null);
     try {
-      setLocalRes(await api.explainLocal(rowIndex));
+      setLocalRes(await api.explainLocal(rowIndex, filters));
     } catch (e: unknown) {
       setErr(e instanceof Error ? e.message : String(e));
     } finally {

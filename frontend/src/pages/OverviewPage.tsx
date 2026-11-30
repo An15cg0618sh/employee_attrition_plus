@@ -21,7 +21,11 @@ import {
   LoadingSkeleton,
   ResponsibleNotice,
 } from "../components/ui";
-import type { ExecutiveDashboardResponse, OverviewResponse } from "../types/api";
+import type {
+  AnalyticsFilters,
+  ExecutiveDashboardResponse,
+  OverviewResponse,
+} from "../types/api";
 
 const PIE_COLORS = ["#1F6FEB", "#9D6BFF", "#E879A9", "#38BDF8", "#94A3B8"];
 const LOLLIPOP_COLORS = ["#1F6FEB", "#8B5CF6", "#E879A9"];
@@ -41,24 +45,32 @@ function heatCellBg(val: number | null, maxVal: number): string {
   return `rgb(${r}, ${g}, ${b})`;
 }
 
-export function OverviewPage({ overview }: { overview: OverviewResponse | null }) {
+export function OverviewPage({
+  overview,
+  filters,
+  onFiltersChange,
+  onResetFilters,
+}: {
+  overview: OverviewResponse | null;
+  filters: AnalyticsFilters;
+  onFiltersChange: (next: AnalyticsFilters) => void;
+  onResetFilters: () => void;
+}) {
   const [exec, setExec] = useState<ExecutiveDashboardResponse | null>(null);
   const [showFilters, setShowFilters] = useState(false);
-  const [deptFilter, setDeptFilter] = useState("All");
-  const [salFilter, setSalFilter] = useState("All");
-
-  useEffect(() => {
-    setDeptFilter("All");
-    setSalFilter("All");
-  }, [overview?.dataset_fingerprint]);
 
   useEffect(() => {
     if (!overview?.dataset_loaded) return;
     api
-      .getExecutiveDashboard(deptFilter, salFilter)
+      .getExecutiveDashboard(filters.department, filters.salary)
       .then(setExec)
       .catch(() => {});
-  }, [overview?.dataset_fingerprint, overview?.target_column, deptFilter, salFilter]);
+  }, [
+    overview?.dataset_fingerprint,
+    overview?.target_column,
+    filters.department,
+    filters.salary,
+  ]);
 
   if (!overview) return <LoadingSkeleton label="Loading overview..." />;
 
@@ -175,42 +187,66 @@ export function OverviewPage({ overview }: { overview: OverviewResponse | null }
         </div>
       </div>
 
-      {showFilters && exec && (
-        <div className="flex flex-wrap items-center gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
-          <div>
-            <label className="mr-2 text-xs font-semibold text-slate-600" htmlFor="ov-dept-filter">
-              Department
-            </label>
-            <select
-              id="ov-dept-filter"
-              value={deptFilter}
-              onChange={(e) => setDeptFilter(e.target.value)}
-              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs"
-            >
-              {exec.filters.departments.map((d) => (
-                <option key={d} value={d}>
-                  {d}
-                </option>
-              ))}
-            </select>
+      {(showFilters || filters.department !== "All" || filters.salary !== "All") && exec && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-xl border border-slate-200 bg-white px-4 py-3 shadow-sm">
+          <div className="flex flex-wrap items-center gap-4">
+            <div>
+              <label className="mr-2 text-xs font-semibold text-slate-600" htmlFor="ov-dept-filter">
+                Department
+              </label>
+              <select
+                id="ov-dept-filter"
+                value={filters.department}
+                onChange={(e) =>
+                  onFiltersChange({ ...filters, department: e.target.value })
+                }
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs"
+              >
+                {exec.filters.departments.map((d) => (
+                  <option key={d} value={d}>
+                    {d}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="mr-2 text-xs font-semibold text-slate-600" htmlFor="ov-sal-filter">
+                Salary Tier
+              </label>
+              <select
+                id="ov-sal-filter"
+                value={filters.salary}
+                onChange={(e) => onFiltersChange({ ...filters, salary: e.target.value })}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs"
+              >
+                {exec.filters.salaries.map((s) => (
+                  <option key={s} value={s}>
+                    {s}
+                  </option>
+                ))}
+              </select>
+            </div>
           </div>
-          <div>
-            <label className="mr-2 text-xs font-semibold text-slate-600" htmlFor="ov-sal-filter">
-              Salary Tier
-            </label>
-            <select
-              id="ov-sal-filter"
-              value={salFilter}
-              onChange={(e) => setSalFilter(e.target.value)}
-              className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs"
-            >
-              {exec.filters.salaries.map((s) => (
-                <option key={s} value={s}>
-                  {s}
-                </option>
-              ))}
-            </select>
-          </div>
+          {(filters.department !== "All" || filters.salary !== "All") && (
+            <div className="flex items-center gap-2">
+              <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-accent-blue">
+                Active:{" "}
+                {[
+                  filters.department !== "All" ? `Dept=${filters.department}` : null,
+                  filters.salary !== "All" ? `Salary=${filters.salary}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
+              <button
+                type="button"
+                onClick={onResetFilters}
+                className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-subtle"
+              >
+                Clear Filters
+              </button>
+            </div>
+          )}
         </div>
       )}
 
@@ -267,8 +303,13 @@ export function OverviewPage({ overview }: { overview: OverviewResponse | null }
             {exec.salary_lollipop.length > 0 ? (
               <div className="space-y-3">
                 {exec.salary_lollipop.map((item, idx) => {
-                  const pct = Math.max(12, Math.round((item.count / maxLollipop) * 100));
-                  const color = LOLLIPOP_COLORS[idx % LOLLIPOP_COLORS.length];
+                  const isSuppressed = item.count === null || item.count === undefined;
+                  const pct = isSuppressed
+                    ? 12
+                    : Math.max(12, Math.round((item.count / maxLollipop) * 100));
+                  const color = isSuppressed
+                    ? "#94A3B8"
+                    : LOLLIPOP_COLORS[idx % LOLLIPOP_COLORS.length];
                   return (
                     <div key={item.label} className="flex items-center gap-2.5">
                       <span className="w-14 text-right text-xs font-medium capitalize text-slate-600">
@@ -283,7 +324,7 @@ export function OverviewPage({ overview }: { overview: OverviewResponse | null }
                           className="-ml-2 inline-flex h-6 min-w-[28px] items-center justify-center rounded-full px-1.5 text-[10px] font-bold text-white shadow-sm"
                           style={{ backgroundColor: color }}
                         >
-                          {item.count}
+                          {isSuppressed ? "n<5" : item.count}
                         </span>
                       </div>
                     </div>

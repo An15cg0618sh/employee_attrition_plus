@@ -10,6 +10,7 @@ import {
 } from "recharts";
 import { api } from "../api/client";
 import {
+  ActiveFilterBar,
   AlertBanner,
   Card,
   DataTable,
@@ -17,19 +18,29 @@ import {
   LoadingSkeleton,
   PageHeader,
 } from "../components/ui";
-import type { ExplorerResponse, QualityResponse } from "../types/api";
+import type { AnalyticsFilters, ExplorerResponse, QualityResponse } from "../types/api";
 
-export function DatasetExplorerPage({ datasetFp }: { datasetFp?: string }) {
+export function DatasetExplorerPage({
+  datasetFp,
+  filters,
+  onFiltersChange,
+  onResetFilters,
+}: {
+  datasetFp?: string;
+  filters: AnalyticsFilters;
+  onFiltersChange: (next: AnalyticsFilters) => void;
+  onResetFilters: () => void;
+}) {
   const [data, setData] = useState<ExplorerResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     setErr(null);
     api
-      .getExplorer()
+      .getExplorer(filters)
       .then(setData)
       .catch((e: Error) => setErr(e.message));
-  }, [datasetFp]);
+  }, [datasetFp, filters.department, filters.salary]);
 
   if (err) return <AlertBanner tone="error">{err}</AlertBanner>;
   if (!data) return <LoadingSkeleton label="Loading dataset explorer..." />;
@@ -44,6 +55,12 @@ export function DatasetExplorerPage({ datasetFp }: { datasetFp?: string }) {
       <PageHeader
         title="Dataset Explorer"
         subtitle="Inspect distributions, summary statistics, correlations, and class balance."
+      />
+      <ActiveFilterBar
+        filters={filters}
+        options={data.filters}
+        onChange={onFiltersChange}
+        onReset={onResetFilters}
       />
       <div className="mb-4 grid grid-cols-1 gap-3.5 sm:grid-cols-2 lg:grid-cols-4">
         <KpiCard label="Raw Rows" value={data.row_count.toLocaleString()} />
@@ -87,17 +104,23 @@ export function DatasetExplorerPage({ datasetFp }: { datasetFp?: string }) {
   );
 }
 
-export function DataQualityPage({ datasetFp }: { datasetFp?: string }) {
+export function DataQualityPage({
+  datasetFp,
+  filters,
+}: {
+  datasetFp?: string;
+  filters: AnalyticsFilters;
+}) {
   const [data, setData] = useState<QualityResponse | null>(null);
   const [err, setErr] = useState<string | null>(null);
 
   useEffect(() => {
     setErr(null);
     api
-      .getQuality()
+      .getQuality(filters)
       .then(setData)
       .catch((e: Error) => setErr(e.message));
-  }, [datasetFp]);
+  }, [datasetFp, filters.department, filters.salary]);
 
   if (err) return <AlertBanner tone="error">{err}</AlertBanner>;
   if (!data) return <LoadingSkeleton label="Loading data quality checks..." />;

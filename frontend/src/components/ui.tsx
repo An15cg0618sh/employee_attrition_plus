@@ -1,4 +1,5 @@
 import React from "react";
+import type { AnalyticsFilters } from "../types/api";
 
 export function PageHeader({
   title,
@@ -45,10 +46,12 @@ export function KpiCard({
 
 export function Card({
   title,
+  headerAction,
   children,
   className = "",
 }: {
   title?: string;
+  headerAction?: React.ReactNode;
   children: React.ReactNode;
   className?: string;
 }) {
@@ -56,8 +59,15 @@ export function Card({
     <section
       className={`mb-4 rounded-xl border border-slate-200 bg-white p-5 shadow-sm ${className}`}
     >
-      {title && (
-        <h2 className="mb-3 text-base font-semibold text-slate-900">{title}</h2>
+      {(title || headerAction) && (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          {title ? (
+            <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+          ) : (
+            <span />
+          )}
+          {headerAction}
+        </div>
       )}
       {children}
     </section>
@@ -188,4 +198,91 @@ export class ErrorBoundary extends React.Component<
     }
     return this.props.children;
   }
+}
+
+export function ActiveFilterBar({
+  filters,
+  options,
+  onChange,
+  onReset,
+}: {
+  filters: AnalyticsFilters;
+  options?: { departments: string[]; salaries: string[] };
+  onChange: (next: AnalyticsFilters) => void;
+  onReset: () => void;
+}) {
+  const hasDept = (options?.departments.length ?? 0) > 1;
+  const hasSal = (options?.salaries.length ?? 0) > 1;
+  const isActive = filters.department !== "All" || filters.salary !== "All";
+
+  if (!hasDept && !hasSal && !isActive) return null;
+
+  return (
+    <div
+      data-testid="active-filter-bar"
+      className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-2.5 shadow-sm"
+    >
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+          Exploration Filters
+        </span>
+        {hasDept && (
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+            Department
+            <select
+              aria-label="Shared Department Filter"
+              value={filters.department}
+              onChange={(e) => onChange({ ...filters, department: e.target.value })}
+              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs"
+            >
+              {options!.departments.map((d) => (
+                <option key={d} value={d}>
+                  {d}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+        {hasSal && (
+          <label className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-700">
+            Salary Tier
+            <select
+              aria-label="Shared Salary Filter"
+              value={filters.salary}
+              onChange={(e) => onChange({ ...filters, salary: e.target.value })}
+              className="rounded-md border border-slate-200 bg-white px-2 py-1 text-xs"
+            >
+              {options!.salaries.map((s) => (
+                <option key={s} value={s}>
+                  {s}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        {isActive && (
+          <span className="rounded-full border border-blue-200 bg-blue-50 px-2.5 py-0.5 text-xs font-semibold text-accent-blue">
+            Active:{" "}
+            {[
+              filters.department !== "All" ? `Dept=${filters.department}` : null,
+              filters.salary !== "All" ? `Salary=${filters.salary}` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+          </span>
+        )}
+        {isActive && (
+          <button
+            type="button"
+            onClick={onReset}
+            className="rounded-md border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-700 hover:bg-subtle"
+          >
+            Clear Filters
+          </button>
+        )}
+      </div>
+    </div>
+  );
 }

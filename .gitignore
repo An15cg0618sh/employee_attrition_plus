@@ -16,18 +16,29 @@ build/
 # Streamlit / local secrets
 .streamlit/secrets.toml
 .env
+.env.*
+!.env.example
 
-# OS / IDE
+# OS / IDE / temp & logs
 .DS_Store
 Thumbs.db
 .vscode/
 .idea/
+*.log
+*.tmp
+*.bak
+*.orig
 
-# Temporary monitoring backups
-artifacts/monitoring/*.corrupt.*
+# Temporary monitoring backups & runtime history
+artifacts/monitoring/
+
+# Test coverage
+.coverage
+htmlcov/
 
 # Local agent skills metadata (preserved on disk, excluded from git tracking)
 .agents/
 
-# Frontend build dependencies
+# Frontend build dependencies & output
 frontend/node_modules/
+frontend/dist/

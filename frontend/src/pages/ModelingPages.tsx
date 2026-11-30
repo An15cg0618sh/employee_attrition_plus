@@ -16,13 +16,19 @@ import {
   LoadingSkeleton,
   PageHeader,
 } from "../components/ui";
-import type { ComparisonResponse, OverviewResponse } from "../types/api";
+import type {
+  AnalyticsFilters,
+  ComparisonResponse,
+  OverviewResponse,
+} from "../types/api";
 
 export function ModelTrainingPage({
   overview,
+  filters,
   onRefresh,
 }: {
   overview: OverviewResponse | null;
+  filters: AnalyticsFilters;
   onRefresh: () => Promise<void>;
 }) {
   const [algo, setAlgo] = useState("random_forest");
@@ -65,6 +71,8 @@ export function ModelTrainingPage({
         test_size: testSize,
         cv_folds: cvFolds,
         use_class_weight: true,
+        department: filters.department,
+        salary: filters.salary,
       });
       setTrainMsg(res.message);
       await onRefresh();
