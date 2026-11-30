@@ -104,7 +104,7 @@ flowchart LR
 sequenceDiagram
     participant U as User (browser)
     participant A as api.py
-    participant T as model_training / optimization
+    participant T as model_training and optimization
     U->>A: POST /api/models/train (features, model, test size, folds)
     A->>T: stratified split FIRST, then pipeline fit
     T-->>A: bundle with CV and held-out test metrics
