@@ -4,11 +4,11 @@
 
 Employee Attrition Plus studies past employee data to show which patterns go along with people leaving a company, then shows its reasoning instead of acting like a magic black box. It works with group-level insights and is built for learning and human review. It is never meant to judge, rank, or punish individual people.
 
-[Overview dashboard](docs/screenshots/01-overview-dashboard.png)
-[Workforce analytics](docs/screenshots/02-workforce-analytics.png)
-[Model comparison](docs/screenshots/03-model-comparison.png)
-[Explainable AI](docs/screenshots/04-explainable-ai.png)
-[Model monitoring](docs/screenshots/05-model-monitoring.png)
+[Overview dashboard](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\01-overview-dashboard.png)
+[Workforce analytics](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\02-workforce-analytics.png)
+[Model comparison](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\03-model-comparison.png)
+[Explainable AI](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\04-explainable-ai.png)
+[Model monitoring](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\05-model-monitoring.png)
 
 
 ---
