@@ -12,4 +12,5 @@ This diagram shows how the **dashboard** (React), the **API** (FastAPI), and the
 | 🟥 Rose | Model intelligence (preprocessing, training, tuning, evaluation, SHAP) |
 | 🟪 Indigo | Artifacts, drift monitoring, and the source CSV |
 
-![Code Map of Employee Attrition Plus](diagram.png)
+Code Map of Employee Attrition Plus : <img width="9938" height="9131" alt="diagram (1)" src="https://github.com/user-attachments/assets/db447206-6df8-4ef6-b511-e9efb7b1ea96" />
+
