@@ -1,11 +1,11 @@
 # System Architecture
-
+ 
 **Short version:** a React single-page app talks to one FastAPI process (`api.py`). The API calls small, focused Python modules in `src/` for validation, modeling, SHAP, analytics, and monitoring. Saved models and monitoring files live on local disk. Everything an individual user does (uploads, custom models) stays in server memory.
-
+ 
 ---
-
+ 
 ## 1. Big Picture
-
+ 
 ```mermaid
 flowchart TB
     subgraph L1["Layer 1: Presentation (frontend/)"]
@@ -14,13 +14,13 @@ flowchart TB
         CLIENT["api/client.ts + types/api.ts<br/>typed fetch to /api/*"]
         APP --> PAGES --> CLIENT
     end
-
+ 
     subgraph L2["Layer 2: API and session state (api.py)"]
         ROUTES["24 /api routes + GET /<br/>serves frontend/dist"]
         STATE["AppState singleton<br/>active dataset, target, models,<br/>last monitoring report, explain cache"]
         ROUTES <--> STATE
     end
-
+ 
     subgraph L3["Layer 3: Engine (src/)"]
         direction TB
         DATA["data_ingestion · schema_validation<br/>data_preprocessing · exploratory_analysis"]
@@ -30,14 +30,14 @@ flowchart TB
         ART["artifact_manager<br/>SHA-256 checks"]
         CFG["config.py<br/>paths, thresholds, ID patterns"]
     end
-
+ 
     subgraph L4["Layer 4: Persistence (local disk)"]
         CSV["data/employee_data.csv"]
         MODELS["artifacts/baseline_model.joblib<br/>artifacts/optimized_model.joblib<br/>artifacts/model_registry.json"]
         REF["artifacts/reference_profile.json"]
         HIST["artifacts/monitoring/monitoring_history.json<br/>(git-ignored, created at runtime)"]
     end
-
+ 
     CLIENT <-->|"JSON, CSV multipart"| ROUTES
     ROUTES --> DATA
     ROUTES --> ML
@@ -51,13 +51,13 @@ flowchart TB
     CFG -.-> DATA
     CFG -.-> GOV
 ```
-
+ 
 **Configuration boundary:** there are no environment variables. All paths and thresholds are constants in `src/config.py`; the port and host are command-line flags to `uvicorn`.
-
+ 
 ---
-
+ 
 ## 2. Module-by-Module Breakdown
-
+ 
 | Module | Responsibility | Key facts |
 |---|---|---|
 | `api.py` (~1,000 lines) | FastAPI app, request models, `AppState`, filter slicing, static serving | 24 `/api` routes; CORS allows only `localhost:5173` / `127.0.0.1:5173` |
@@ -78,13 +78,13 @@ flowchart TB
 | `frontend/src/App.tsx` | Hash routing, filter persistence, banners | |
 | `frontend/src/pages/` | `OverviewPage`, `ExplorerAndQualityPages`, `ModelingPages`, `PredictionAndExplainPages`, `AnalyticsAndMonitoringPages` | 11 views in 5 files |
 | `tests/` | 10 files, 41 tests | Includes API tests via FastAPI `TestClient` |
-
+ 
 ---
-
+ 
 ## 3. End-to-End Flows
-
+ 
 ### 3.1 Startup and artifact trust
-
+ 
 ```mermaid
 flowchart LR
     S["First API call"] --> I["AppState.ensure_initialized()"]
@@ -97,9 +97,9 @@ flowchart LR
     I --> D["Load data/employee_data.csv"]
     OK --> SEL["Default selection: optimized,<br/>else baseline"]
 ```
-
+ 
 ### 3.2 Training, tuning and evaluation
-
+ 
 ```mermaid
 sequenceDiagram
     participant U as User (browser)
@@ -114,18 +114,18 @@ sequenceDiagram
     T-->>A: best pipeline, evaluated once on X_test
     A-->>U: new model selected; original data replaces in-memory optimized slot,<br/>custom CSV stays a session model
 ```
-
+ 
 Search spaces (from `src/optimization.py`):
-
+ 
 | Model | Searched parameters |
 |---|---|
 | Random Forest | `n_estimators` {100, 150, 250}, `max_depth` {6, 10, 14, None}, `min_samples_split` {2, 5, 10}, `min_samples_leaf` {1, 2, 4} |
 | Logistic Regression | `C` {0.05, 0.1, 0.5, 1, 2, 5} |
 | Decision Tree | `max_depth` {4, 6, 8, 12, None}, `min_samples_split` {2, 5, 10}, `min_samples_leaf` {1, 3, 5, 10} |
 | Gradient Boosting | `n_estimators` {80, 120, 180}, `learning_rate` {0.03, 0.05, 0.1}, `max_depth` {3, 4, 5} |
-
+ 
 ### 3.3 Explainability
-
+ 
 ```mermaid
 flowchart TD
     REQ["POST /api/explain/global or /local"] --> KEY{"Cached?<br/>model + dataset + filters + sample size"}
@@ -142,11 +142,11 @@ flowchart TD
     P --> OUT2["Result + fallback reason"]
     NAT --> OUT2
 ```
-
+ 
 The global view samples 150 rows by default (20–300 allowed). The local view explains one record chosen by index.
-
+ 
 ### 3.4 Monitoring
-
+ 
 ```mermaid
 flowchart TD
     UP["POST /api/monitoring/run<br/>batch CSV"] --> REF["Load or build reference_profile.json"]
@@ -160,7 +160,7 @@ flowchart TD
     ST --> SAVE["Append aggregate summary to<br/>monitoring_history.json"]
     ST --> UI["Show report (DELETE /api/monitoring/latest clears display only)"]
 ```
-
+ 
 | Signal | Warning | Critical |
 |---|---|---|
 | Max numeric PSI | ≥ 0.10 | ≥ 0.25 |
@@ -168,13 +168,13 @@ flowchart TD
 | Missing-cell rate | ≥ 5% | ≥ 20% |
 | Duplicate-row rate | ≥ 5% | ≥ 20% |
 | KS test significant (α = 0.05) or unseen category | Warning | — |
-
+ 
 Drift is descriptive. It does not prove bias, error, or causation, and it never triggers retraining.
-
+ 
 ---
-
+ 
 ## 4. Design Choices & Trade-offs
-
+ 
 | Decision | Why | Trade-off |
 |---|---|---|
 | **FastAPI + React SPA** | Typed, testable API; rich charts; clear separation of UI and ML | Two toolchains (Python and Node); a build step before running |
@@ -187,11 +187,11 @@ Drift is descriptive. It does not prove bias, error, or causation, and it never 
 | **Aggregate-only monitoring history** | Privacy by design | Cannot re-inspect individual records later |
 | **Local-file persistence** | No credentials or external services | Ephemeral on many hosts; history can be lost |
 | **Minimum-version dependencies** (`>=`) | Easy install | Less reproducible; saved models may warn about scikit-learn version differences |
-
+ 
 ---
-
+ 
 ## 5. Privacy & Data Boundaries
-
+ 
 ```mermaid
 flowchart LR
     subgraph MEM["Server memory only"]
@@ -211,18 +211,17 @@ flowchart LR
     ROWS -->|"drift metrics"| HIST
     IND -. "never persisted or exported" .-> DISK
 ```
-
+ 
 - No route writes protected model files. `save_protected_model` exists in `src/artifact_manager.py` but nothing in `api.py` calls it.
 - ID-like columns are detected by name pattern and excluded from analytics.
 - The app has **no authentication, no HTTPS, and no upload size limit**. The host must provide access control.
 - Uploaded and session-trained data live only until the server restarts.
-
 ---
-
+ 
 ## 6. 🌐 Where Hosting Fits
-
+ 
 Today the repository supports **one verified mode**: run locally with `uvicorn`, serving the built React bundle. Docker and cloud hosting are explicitly deferred in [`task.md`](./task.md), and the repo has no Dockerfile or CI workflow.
-
+ 
 ```mermaid
 flowchart LR
     DEV["Developer"] -->|"git push"| GH["GitHub<br/>source of truth"]
@@ -230,7 +229,7 @@ flowchart LR
     HOST --> DISK[("Local disk<br/>artifacts/")]
     USER["Browser"] -->|"HTTP(S) via host or proxy"| HOST
 ```
-
+ 
 | Option | Fit | Notes |
 |---|---|---|
 | **Local / dedicated Python environment** | ✅ Verified | Build the frontend, run `uvicorn`. Best for single-user demos |
@@ -238,22 +237,22 @@ flowchart LR
 | **Vercel (frontend only)** | ⚠️ Possible but needs changes | The UI calls relative `/api/*` URLs, and CORS only allows localhost:5173. You would need a rewrite/proxy to the backend and an updated CORS list |
 | **Vercel (full app, serverless)** | ❌ Poor fit | The API relies on in-memory state, local file writes, and heavy libraries (SHAP, scikit-learn), which clash with stateless serverless functions |
 | **GitHub** | ✅ Source hosting | No CI in the repo yet; a workflow would need Python and Node steps (build the frontend before pytest) |
-
+ 
 None of the hosted options above has been tested for this repository.
-
+ 
 ### Commands
-
+ 
 ```bash
 python -m pip install -r requirements.txt
 cd frontend && npm install && npm run build && cd ..
 python -m uvicorn api:app --host 127.0.0.1 --port 8000
 curl http://127.0.0.1:8000/api/health
 ```
-
+ 
 ---
-
+ 
 ## 7. Testing & Quality
-
+ 
 | Test file | Focus |
 |---|---|
 | `test_ingestion_and_schema.py` | CSV loading, validation, eligibility flags |
@@ -265,13 +264,13 @@ curl http://127.0.0.1:8000/api/health
 | `test_artifact_integrity.py` | Hash checks and isolation |
 | `test_custom_csv_scenarios.py` | Custom uploads |
 | `test_dashboard.py`, `test_release_integration.py` | API endpoints and release checks |
-
+ 
 Verified in the audit: after `npm run build`, `python -m pytest -q` reports 41 passed, and `python -m ruff check .` is clean. `pytest`, `httpx`, and `ruff` are not in `requirements.txt`.
-
+ 
 ---
-
+ 
 ## 8. Known Gaps & Backlog
-
+ 
 - No Dockerfile, CI workflow, license file, or lock file for Python dependencies.
 - `requirements.txt` has no upper bounds; committed `.joblib` files were saved with a different scikit-learn version than a fresh install may use, causing a warning.
 - No script in the repo regenerates the protected baseline/optimized models.
@@ -280,3 +279,4 @@ Verified in the audit: after `npm run build`, `python -m pytest -q` reports 41 p
 - No upload size limit; no authentication.
 - E2E browser tests are mentioned in `task.md` but are not in the repo.
 - `docs/MODEL_DOCUMENTATION.md` (9,264 vs. 9,265 training rows) and `docs/USER_GUIDE.md` (save-confirmation box) disagree with the code.
+ 
