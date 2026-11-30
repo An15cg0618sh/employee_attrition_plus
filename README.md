@@ -4,12 +4,15 @@
 
 Employee Attrition Plus studies past employee data to show which patterns go along with people leaving a company, then shows its reasoning instead of acting like a magic black box. It works with group-level insights and is built for learning and human review. It is never meant to judge, rank, or punish individual people.
 
-[Overview dashboard](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\01-overview-dashboard.png)
-[Workforce analytics](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\02-workforce-analytics.png)
-[Model comparison](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\03-model-comparison.png)
-[Explainable AI](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\04-explainable-ai.png)
-[Model monitoring](C:\Users\anany\OneDrive\Desktop\Project\employee_attrition_plus\docs\screenshots\05-model-monitoring.png)
+Overview dashboard : <img width="1440" height="1337" alt="01-overview-dashboard" src="https://github.com/user-attachments/assets/6088474a-a89d-4649-9131-7e6755ba3a6f" />
 
+Workforce analytics : <img width="1440" height="1836" alt="02-workforce-analytics" src="https://github.com/user-attachments/assets/bc1934f1-0caf-4ef8-a1cc-d4d8885debd8" />
+
+Model comparison : <img width="1440" height="900" alt="03-model-comparison" src="https://github.com/user-attachments/assets/f8a685ce-fe97-4fa4-83a8-6d9cf609a04c" />
+
+Explainable AI : <img width="1440" height="2080" alt="04-explainable-ai" src="https://github.com/user-attachments/assets/ee6146e3-aa0a-4986-ab58-13ab6d28b878" />
+
+Model monitoring : <img width="1440" height="1686" alt="05-model-monitoring" src="https://github.com/user-attachments/assets/ec52cbbd-1329-49db-8a8c-2775b8
 
 ---
 
