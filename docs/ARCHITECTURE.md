@@ -50,6 +50,7 @@ flowchart TB
     GOV --> HIST
     CFG -.-> DATA
     CFG -.-> GOV
+
 ```
  
 **Configuration boundary:** there are no environment variables. All paths and thresholds are constants in `src/config.py`; the port and host are command-line flags to `uvicorn`.
@@ -112,7 +113,7 @@ sequenceDiagram
     U->>A: POST /api/models/optimize (n_iter 2-15, folds 2-5)
     A->>T: RandomizedSearchCV on X_train only (scoring = F1)
     T-->>A: best pipeline, evaluated once on X_test
-    A-->>U: new model selected (original replaces optimized slot; custom CSV is session-only)
+    A-->>U: new model selected (original data replaces optimized slot; custom CSV stays session-only)
 ```
  
 Search spaces (from `src/optimization.py`):
