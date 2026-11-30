@@ -112,7 +112,7 @@ sequenceDiagram
     U->>A: POST /api/models/optimize (n_iter 2-15, folds 2-5)
     A->>T: RandomizedSearchCV on X_train only (scoring = F1)
     T-->>A: best pipeline, evaluated once on X_test
-    A-->>U: new model selected; original data replaces in-memory optimized slot,<br>custom CSV stays a session model
+    A-->>U: new model selected (original replaces optimized slot; custom CSV is session-only)
 ```
  
 Search spaces (from `src/optimization.py`):
