@@ -42,3 +42,6 @@ htmlcov/
 # Frontend build dependencies & output
 frontend/node_modules/
 frontend/dist/
+
+# Demo video output
+demo_video/*.webm
