@@ -12,8 +12,6 @@ Model comparison : <img width="1440" height="900" alt="03-model-comparison" src=
 
 Explainable AI : <img width="1440" height="2080" alt="04-explainable-ai" src="https://github.com/user-attachments/assets/ee6146e3-aa0a-4986-ab58-13ab6d28b878" />
 
-Model monitoring : <img width="1440" height="1686" alt="05-model-monitoring" src="https://github.com/user-attachments/assets/ec52cbbd-1329-49db-8a8c-2775b8
-
 ---
 
 ## 🧒 Explain It Like I'm 10 (or a First-Year Student)
